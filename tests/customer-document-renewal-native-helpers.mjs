@@ -9,15 +9,14 @@ const environment = { ...process.env };
 for (const key of ['DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS', 'DOCKER_TLS_VERIFY', 'DOCKER_CERT_PATH']) delete environment[key];
 const docker = ['--host=unix:///var/run/docker.sock', 'exec', '-i', container, 'psql', '-X', '-q', '-A', '-t', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1'];
 
+// Keep a PostgreSQL snapshot in this test's isolated container. Restoring
+// dozens of full schema dumps can otherwise exceed the whole-file timeout.
+const fixture = database + '_snapshot';
 export function saveFixture() {
-  const result = spawnSync('docker', ['--host=unix:///var/run/docker.sock','exec',container,'pg_dump','-U','postgres','-d',database,'-f','/tmp/trafexa-customer-renewal-fixture.sql'], {env:environment,encoding:'utf8'});
-  if(result.status!==0)throw Error(result.stderr||'Cannot save local synthetic fixture');
+  sql(`drop database if exists ${fixture}; create database ${fixture} template ${database};`, 'postgres');
 }
 export function restoreFixture() {
-  sql(`drop database if exists ${database} with (force);`, 'postgres');
-  sql(`create database ${database};`, 'postgres');
-  const result=spawnSync('docker',[...docker,'-d',database,'-f','/tmp/trafexa-customer-renewal-fixture.sql'],{env:environment,encoding:'utf8',maxBuffer:8*1024*1024});
-  if(result.status!==0)throw Error(result.stderr||'Cannot restore local synthetic fixture');
+  sql(`drop database if exists ${database} with (force); create database ${database} template ${fixture};`, 'postgres');
 }
 
 export function sql(source, target = database) {

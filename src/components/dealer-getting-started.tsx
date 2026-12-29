@@ -10,14 +10,18 @@ type Props={snapshot:WorkspaceSnapshot;demo?:boolean};
 export function DealerGettingStarted({snapshot,demo=false}:Props){
  const role=snapshot.membership?.role??'viewer';
  const route=(section:string)=>demo?`/demo?section=${section}`:`/${section}`;
- const steps=canManageStockIntake(role)?[
+ const steps=demo?[
+  {href:'inventory',title:'Utforska fordonslagret',text:'Granska exempel på bilar och försäljningspriser.'},
+  {href:'customers',title:'Se exempelkunderna',text:'Se hur kunduppgifter visas i registret.'},
+  {href:'deals',title:'Följ exempelaffärerna',text:'Öppna affärerna och läs deras status och underlag.'},
+ ]:canManageStockIntake(role)?[
   {href:'settings#settings-store',title:'Kontrollera butiksinformationen',text:'Kontaktuppgifter och företagets information inför annonsering.'},
   {href:'inventory',title:'Registrera bilar i lagret',text:'Fordonsuppgifter, inköpsunderlag och försäljningspris.'},
   {href:'deals',title:'Skapa din första affär',text:'Välj bil, ange pris och lägg till kunden direkt i affären.'},
  ]:role==='sales'?[
   {href:'inventory',title:'Arbeta med lagrets bilar',text:'Kontrollera försäljningspriser, bilder och tillgängliga bilar.'},
   {href:'customers',title:'Registrera dina kunder',text:'Spara kontaktuppgifter inför nästa affär.'},
-  {href:'deals',title:'Skapa och följ affärer',text:'Ange kund och överenskommet pris och skicka avtalet för signering.'},
+  {href:'deals',title:'Skapa och följ affärer',text:'Spara affären med kund och överenskommet pris. En ägare eller administratör godkänner och skickar avtalet för signering.'},
  ]:role==='finance'?[
   {href:'deals',title:'Granska affärernas underlag',text:'Kontrollera offerter, avtal och inköpsunderlag.'},
   {href:'inventory',title:'Följ inköpsvärden och kalkyler',text:'Granska lagerbilarnas interna ekonomiska underlag.'},

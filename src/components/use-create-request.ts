@@ -34,7 +34,7 @@ async function recoverPending(scope:string,payload:string){
  return {requestId,storageKey};
 }
 /** Keep an ambiguous attempt's immutable request ID and payload for an exact retry. */
-export function useCreateRequest<T extends {companyId:string}>(options:{companyId:string;actorId:string;kind:Receipt['kind'];action:(input:T&{requestId:string})=>Promise<Result>;onSuccess:()=>void;onBusyChange?:(busy:boolean)=>void;onDenied?:()=>void;receiptMatches?:(receipt:Receipt,input:T)=>boolean}){
+export function useCreateRequest<T extends {companyId:string}>(options:{companyId:string;actorId:string;kind:Receipt['kind'];action:(input:T&{requestId:string})=>Promise<Result>;onSuccess:(receipt:Receipt)=>void;onBusyChange?:(busy:boolean)=>void;onDenied?:()=>void;receiptMatches?:(receipt:Receipt,input:T)=>boolean}){
  const router=useRouter();
  const live=useRef(true),busy=useRef(false),uncertain=useRef(false),busyCallback=useRef(options.onBusyChange);busyCallback.current=options.onBusyChange;
  type Attempt={key:string;requestId:string;input:T;storageKey:string};
@@ -71,7 +71,7 @@ export function useCreateRequest<T extends {companyId:string}>(options:{companyI
    }
    uncertain.current=false;removePending(current.storageKey);attempts.current.delete(key);attempt.current=null;
    setState({status:'success',message:options.kind==='customer'?'Kunden har registrerats.':options.kind==='vehicle_cost'?'Kostnaden har registrerats på bilen.':'Intresseanmälan har registrerats hos Trafexa. Den är inte skickad till en finanspartner.'});
-   options.onSuccess();router.refresh();
+   options.onSuccess(receipt);router.refresh();
   }catch{
    uncertain.current=sent;
    if(live.current)setState(sent?{status:'unknown',message:'Svaret kunde inte tas emot. Uppgifterna finns kvar. Försök igen med samma uppgifter för att kontrollera samma begäran.'}:{status:'error',message:'Ingen ny begäran skickades. Säker återförsökning är inte tillgänglig i den här webbläsarsessionen. Kontakta en ansvarig innan du fortsätter. Rensa inte olösta begäranden utan avstämning.'});
@@ -86,5 +86,5 @@ export function useCreateRequest<T extends {companyId:string}>(options:{companyI
   catch{setState({status:'conflict',message:'En ny begäran kunde inte förberedas säkert. Läs in sidan igen och kontrollera tidigare intresseanmälningar innan du fortsätter.'});return false;}
   attempts.current.delete(current.key);attempt.current=null;setState({status:'idle',message:''});return true;
  }
- return {submit,edit:()=>setState(current=>current.status==='success'?{status:'idle',message:''}:current),retry:()=>{if(attempt.current)void submit(attempt.current.input);},restartConflict,state,pending:state.status==='pending',denied:state.status==='denied',conflicted:state.status==='conflict'};
+ return {submit,edit:()=>setState(current=>current.status==='success'||current.status==='error'?{status:'idle',message:''}:current),retry:()=>{if(attempt.current)void submit(attempt.current.input);},restartConflict,state,pending:state.status==='pending',denied:state.status==='denied',conflicted:state.status==='conflict'};
 }

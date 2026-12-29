@@ -7,3 +7,14 @@ test('finance history strict browser input rejects actor role forged cursor and 
 test('finance history post IO revoked authority clears all financial rows',async()=>{const s=await setup({revoked:true}),r=await s.a.listFinanceHistoryAction({companyId:C});assert.equal(r.code,'access_denied');assert.equal('page'in r,false);});
 test('finance history rejects foreign tenant actor role malformed dates money cursor counts and ordering',async()=>{const base={companyId:C,actorUserId:U,actorRole:'owner',applications:[item],nextCursor:null,totalCount:'1'};for(const patch of [{companyId:U},{actorUserId:C},{actorRole:'viewer'},{totalCount:1},{totalCount:'0'},{nextCursor:I},{applications:[{...item,requested_amount_ore:123}]},{applications:[{...item,created_at:'2026-02-30T00:00:00Z'}]},{applications:[{...item,company_id:U}]},{applications:[item,item]}]){const s=await setup({data:{...base,...patch}});assert.equal((await s.a.listFinanceHistoryAction({companyId:C})).ok,false);}});
 test('finance history respects PostgreSQL microseconds while preserving 50row keyset cursor',async()=>{const rows=Array.from({length:50},(_,i)=>({...item,id:id(100+i),created_at:`2026-11-17T12:00:00.${String(123456-i).padStart(6,'0')}Z`}));const s=await setup({data:{companyId:C,actorUserId:U,actorRole:'owner',applications:rows,nextCursor:rows.at(-1).id,totalCount:'501'}});const r=await s.a.listFinanceHistoryAction({companyId:C,before:I});assert.equal(r.ok,true);assert.equal(r.page.nextCursor,rows.at(-1).id);assert.equal(s.calls[0][1].p_before,I);});
+test('finance history forwards the verified case link, handoff and deal but rejects a wrong case',async()=>{
+ const handling={owner:'Handläggare A',dueAt:'2026-11-18T12:00:00Z',takenAt:item.created_at,nextStep:'Följ upp',closedAt:null};
+ const s=await setup({data:{companyId:C,actorUserId:U,actorRole:'owner',applications:[{...item,deal_id:id(4),handling}],nextCursor:null,totalCount:'52'}});
+ const r=await s.a.listFinanceHistoryAction({companyId:C,caseId:I});
+ assert.equal(r.ok,true);
+ assert.deepEqual(s.calls,[['get_finance_history_case',{p_company_id:C,p_case_id:I}]]);
+ assert.equal(r.page.applications[0].deal_id,id(4));
+ assert.deepEqual(r.page.applications[0].handling,handling);
+ assert.equal((await s.a.listFinanceHistoryAction({companyId:C,caseId:id(5)})).ok,false);
+ assert.equal((await s.a.listFinanceHistoryAction({companyId:C,caseId:I,before:id(6)})).ok,false);
+});

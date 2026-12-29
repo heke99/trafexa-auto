@@ -18,6 +18,8 @@ export type DealerRegistersProps = {
   demo?: boolean;
   snapshot: WorkspaceSnapshot;
   renderRows: (page: DealerRegisterPage) => ReactNode;
+  onRefresh?: () => void;
+  onReadFailure?: () => void;
   onCriteriaChange?: () => void;
   onPage?: (page: DealerRegisterPage, criteria: DealerRegisterCriteria) => void;
 };
@@ -56,15 +58,16 @@ function demoPage(props: DealerRegistersProps, query: string, status: string, so
 }
 
 export function DealerRegisters(props: DealerRegistersProps) {
-  return <RegisterPanel key={`${props.companyId}:${props.userId}:${props.role}:${props.kind}:${!!props.demo}`} {...props} />;
+  const initialQuery=props.kind==='deals'?props.snapshot.initialDealId??'':'';
+  return <RegisterPanel initialQuery={initialQuery} key={`${initialQuery}:${!!props.snapshot.initialDealArchived}:${props.companyId}:${props.userId}:${props.role}:${props.kind}:${!!props.demo}`} {...props} />;
 }
 
-function RegisterPanel(props: DealerRegistersProps) {
-  const { kind, companyId, userId, role, demo = false, snapshot, renderRows, onCriteriaChange, onPage } = props;
+function RegisterPanel(props: DealerRegistersProps & {initialQuery:string}) {
+  const { kind, companyId, userId, role, demo = false, snapshot, renderRows, onCriteriaChange, onReadFailure, onPage } = props;
   const prefix = useId();
-  const [draftQuery, setDraftQuery] = useState('');
-  const [query, setQuery] = useState('');
-  const [status, setStatus] = useState('all');
+  const [draftQuery, setDraftQuery] = useState(props.initialQuery);
+  const [query, setQuery] = useState(props.initialQuery);
+  const [status, setStatus] = useState(props.initialQuery&&props.snapshot.initialDealArchived?'archived':'all');
   const [sort, setSort] = useState<DealerRegisterSort>('recent');
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const [position, setPosition] = useState(0);
@@ -92,18 +95,18 @@ function RegisterPanel(props: DealerRegistersProps) {
       try {
         const result = await loadDealerRegisterPage({ kind, expectedCompanyId: companyId, query, status, sort, cursor: currentCursor });
         if (cancelled || token !== sequence.current || blockedRef.current) return;
-        if (!result.ok) { onCriteriaChange?.(); setState({ key: readKey, page: null, error: result.error, loading: false }); return; }
+        if (!result.ok) { onReadFailure?.(); onCriteriaChange?.(); setState({ key: readKey, page: null, error: result.error, loading: false }); return; }
         if (result.page.kind !== kind || result.page.companyId.toLowerCase() !== companyId.toLowerCase() || result.page.actorId.toLowerCase() !== userId.toLowerCase() || result.page.role !== role) {
-          onCriteriaChange?.(); setState({ key: readKey, page: null, error: 'Företaget eller behörigheten har ändrats. Läs in sidan igen för att fortsätta.', loading: false }); return;
+          onReadFailure?.(); onCriteriaChange?.(); setState({ key: readKey, page: null, error: 'Företaget eller behörigheten har ändrats. Läs in sidan igen för att fortsätta.', loading: false }); return;
         }
         onPage?.(result.page, { query, status, cursor: currentCursor });
         setState({ key: readKey, page: result.page, error: '', loading: false });
       } catch {
-        if (!cancelled && token === sequence.current && !blockedRef.current) { onCriteriaChange?.(); setState({ key: readKey, page: null, error: 'Registret kunde inte hämtas. Försök igen.', loading: false }); }
+        if (!cancelled && token === sequence.current && !blockedRef.current) { onReadFailure?.(); onCriteriaChange?.(); setState({ key: readKey, page: null, error: 'Registret kunde inte hämtas. Försök igen.', loading: false }); }
       }finally{if(token===sequence.current)pollScheduled.current=false;}
     });
     return () => { cancelled = true; sequence.current++; };
-  }, [readKey, retry, props.refreshToken, props.blocked, snapshot, demo, kind, companyId, userId, role, query, status, sort, currentCursor, onCriteriaChange, onPage]);
+  }, [readKey, retry, props.refreshToken, props.blocked, snapshot, demo, kind, companyId, userId, role, query, status, sort, currentCursor, onCriteriaChange, onReadFailure, onPage]);
 
   const hasPendingSigning=page?.kind==='deals'&&page.rows.some(row=>!row.archived&&['draft','reserved'].includes(row.status)&&row.contractProgress?.status==='pending');
   useEffect(()=>{
@@ -122,7 +125,7 @@ function RegisterPanel(props: DealerRegistersProps) {
     onCriteriaChange?.(); setCursors(current => [...current.slice(0, position + 1), page.nextCursor]); setPosition(value => value + 1);
   }
   function previous() { if (position > 0 && !loading && !props.blocked) { onCriteriaChange?.(); setPosition(value => value - 1); } }
-  function refresh() { if(props.blocked)return; onCriteriaChange?.(); setRetry(value => value + 1); }
+  function refresh() { if(props.blocked)return; props.onRefresh?.(); onCriteriaChange?.(); setRetry(value => value + 1); }
   function clearCriteria() { if(props.blocked)return; setDraftQuery(''); setQuery(''); setStatus('all'); resetPage(); setRetry(value => value + 1); }
   const canCreate = !demo && (kind === 'inventory' ? ['owner', 'admin'] : ['owner', 'admin', 'sales']).includes(role);
   const firstRecordGuidance = canCreate ? {

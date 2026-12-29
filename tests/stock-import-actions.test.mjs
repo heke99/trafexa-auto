@@ -11,3 +11,14 @@ test('exact successful replay reaches receipt RPC despite duplicate stock and ke
 
 test('a failed optional duplicate lookup cannot block exact successful receipt recovery',async()=>{const h=await setup({data:1,error:null},{code:'08006',message:'lookup unavailable'});const r=await h.actions.importStockAction(input());assert.equal(r.ok,true);assert.equal(h.calls.length,1);assert.equal(h.calls[0].name,'import_stock_batch');assert.equal(h.calls[0].args.submission,submission);});
 test('duplicate lookup failure after confirmed rejection preserves rejection and fallback issue',async()=>{const h=await setup({data:null,error:{code:'23505'}},{code:'08006'});const r=await h.actions.importStockAction(input());assert.equal(r.code,'rejected');assert.equal(r.issues.length,1);assert.deepEqual(h.calls.map(c=>c.name),['import_stock_batch','stock_import_duplicate_registrations']);});
+
+test('review and write both reject an old auto-mapping when a competing price exists', async()=>{
+ const h=await setup({data:1,error:null}), form=input();
+ form.set('csv',form.get('csv').replace('vat_scheme','vat_scheme;Pris')+';10000');
+ assert.equal((await h.actions.reviewStockImportAction(form)).ok,false);
+ assert.equal((await h.actions.importStockAction(form)).code,'rejected');
+ assert.equal(h.calls.length,0);
+ form.set('mapping',JSON.stringify({...JSON.parse(form.get('mapping')),confirmed_asking_price:8}));
+ assert.ok((await h.actions.importStockAction(form)).ok);
+ assert.equal(h.calls[0].args.payload[0].asking_price_ore,15900009);
+});

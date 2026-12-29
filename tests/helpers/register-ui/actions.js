@@ -16,3 +16,14 @@ export function signOutAction(form){return window.fixture.mutate('signOut',Objec
 export function selectCompanyAction(form){return window.fixture.mutate('selectCompany',Object.fromEntries(form));}
 
 async function deferredVehicleAction(kind,form){const result=await window.fixture.mutate(kind,Object.fromEntries(form));if(result?.wait)return new Promise(resolve=>(window.fixture.vehicleDeferred??=[]).push(resolve));return result;}
+export async function getCustomerProfileAction({customerId}){
+ const row=window.fixture.profile;
+ if(row?.id!==customerId)return {ok:false,code:'access_denied',message:'Kunden saknas'};
+ return {ok:true,profile:{version:row.version||1,fields:{name:row.name,email:row.email||'',phone:row.phone||'',address:row.address||'',notes:row.notes||''}}};
+}
+export async function saveCustomerProfileAction(input){
+ const f=window.fixture;
+ if((f.profile.version||1)!==input.expectedVersion)return {ok:false,code:'conflict',message:'Kundkortet har ändrats.'};
+ f.profile={...f.profile,...input.fields,version:input.expectedVersion+1};
+ return getCustomerProfileAction(input);
+}

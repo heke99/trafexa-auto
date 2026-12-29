@@ -180,3 +180,72 @@ test('a targeted dashboard read begun before a protected write cannot apply afte
   await page.evaluate(({id,result})=>window.fixture.respond(id,result),{id:old,result:dashboardResult(data,[])});await expect(page.getByTestId('direct-deal-boundary')).toHaveAttribute('data-retry-identity','protected-interval-crossed');await expect(page.locator('.compact-deal')).toHaveCount(1);
  }finally{await page.close();}
 });
+
+test('dashboard retries when only deal five is pending and replaces stale counts after reconnect',async()=>{
+ const page=await harness.page(390);
+ try{
+  await installSigningTimerControl(page);
+  const data=snapshot({size:5});
+  data.deals[4].contractProgress={status:'pending',source:'native',companySigned:true,customerSigned:false,invitationStatus:'active'};
+  data.dashboardTotals={companyId:data.organization.id,activeDealCount:'5',reservedDealCount:'3',customerCount:'10',availableStockCount:'12',activeStockCount:'15',purchaseValueOre:'1500'};
+  data.deals=data.deals.slice(0,4);
+  data.dealsCheckedAt='2026-10-21T11:00:00Z';
+  await page.evaluate(({data,result})=>{
+   window.fixture.responses.dashboardDeals=[{throw:'Offline'},{throw:'Offline'},{throw:'Offline'},result];
+   window.mountWorkspace({snapshot:data,section:'dashboard'});
+  },{data,result:dashboardResult(data)});
+  await expect(page.getByText('3 reservationer',{exact:true})).toBeVisible();
+  await page.waitForFunction(()=>window.fixture.signingTimers.size===1);
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Antal ej verifierat')).toBeVisible();
+  await expect(page.getByText('3 reservationer',{exact:true})).toHaveCount(0);
+  await expect(page.getByText(/Affärer senast verifierade/)).toContainText('2026-10-21');
+  await page.waitForFunction(()=>window.fixture.signingTimers.size===1);
+  for(let attempt=2;attempt<=3;attempt++){
+   await page.evaluate(n=>{const original=Date.now;Date.now=()=>original()+n*2000;window.dispatchEvent(new Event('focus'));Date.now=original;},attempt);
+   await page.waitForFunction(n=>window.fixture.reads.filter(r=>r.kind==='dashboardDeals').length===n&&window.fixture.signingTimers.size===(n===3?0:1),attempt);
+   await expect(page.getByRole('button',{name:'Uppdatera avtalsstatus'})).toBeEnabled();
+  }
+  await page.evaluate(()=>{const original=Date.now;Date.now=()=>original()+8000;window.dispatchEvent(new Event('online'));Date.now=original;});
+  await expect(page.getByText('0 reservationer',{exact:true})).toBeVisible();
+  await expect(page.locator('.compact-deal')).toHaveCount(4);
+  assert.equal(await page.evaluate(()=>window.fixture.signingTimers.size),0);
+ }finally{await page.close();}
+});
+
+test('375px demo uses actual sample sellers and never mounts a live PDF workflow',async()=>{
+ const {createSourceLoader}=await import('./helpers/source-loader.mjs');
+ const loader=await createSourceLoader({'@/components/dealer-workspace':{DealerWorkspace:()=>null},'@/lib/public-site-origin':{publicSiteUrl:()=>'/'}});
+ const view=await loader.load('src/app/demo/page.tsx').default({searchParams:Promise.resolve({section:'deals'})});
+ const page=await harness.page(375);
+ try{
+  await page.evaluate(props=>window.mountWorkspace(props),view.props);
+  await expect(page.locator('.compact-deal')).toHaveCount(3);
+  await expect(page.getByText('Avtalsstatus ej verifierad')).toHaveCount(0);
+  await page.getByRole('button',{name:'Öppna affär',exact:true}).first().click();
+  await expect(page.getByText('Alex Exempel')).toBeVisible();
+  await page.getByRole('button',{name:'Ladda upp PDF',exact:true}).click();
+  await expect(page.getByText(/PDF-signering visas i läsläge/)).toBeVisible();
+  await expect(page.getByTestId('uploaded-pdf-boundary')).toHaveCount(0);
+ }finally{await page.close();}
+});
+
+for(const role of ['sales','finance'])test('deal shows role-specific next action on mobile for '+role,async()=>{
+ const page=await harness.page(390);
+ try{
+  const data=snapshot({size:1,role}),row=deal(1);
+  await page.evaluate(({data,result})=>{window.fixture.defaults.register=result;window.mountWorkspace({snapshot:data,section:'deals'});},{data,result:registerPage({kind:'deals',role,rows:[row],total:1})});
+  await page.getByRole('button',{name:'Öppna affär',exact:true}).click();
+  await expect(page.getByText(/En fristående PDF hanterar/)).toBeVisible();
+  if(role==='sales'){
+   await page.getByRole('button',{name:'Granska offert och reservation'}).click();
+   await expect(page.getByRole('button',{name:'Reservera bil'})).toBeVisible();
+   await expect(page.getByText(/Valfritt när du vill låta kunden/)).toBeVisible();
+  }else{
+   await page.getByRole('button',{name:'Till betalning och leverans'}).click();
+   await expect(page.getByText('Reservation och leverans',{exact:true})).toBeVisible();
+   await expect(page.getByRole('button',{name:'Reservera bil'})).toBeDisabled();
+  }
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ }finally{await page.close();}
+});

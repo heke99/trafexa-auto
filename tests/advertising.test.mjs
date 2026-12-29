@@ -24,7 +24,7 @@ const snapshot = { title: 'Volvo V60', description: 'En rad\nOch nästa rad', pr
 const listing = { id: LISTING, companyId: COMPANY, stockId: STOCK, version: 2, status: 'ready', snapshot, createdAt: NOW, updatedAt: NOW };
 const job = { id: JOB, companyId: COMPANY, stockId: STOCK, listingId: LISTING, listingVersion: 2, channel: 'blocket', status: 'queued', version: 1, providerAdId: null, providerUrl: null, snapshot, createdAt: NOW, updatedAt: NOW, claimToken: REQUEST, dispatcherId: 'SECRET_DISPATCHER', accountReference: 'INTERNAL_ACCOUNT', connectionId: REQUEST, createdBy: USER, errorCode: 'SECRET_PROVIDER_ERROR' };
 const connections = [{ channel: 'blocket', status: 'disconnected', accountReference: null, dispatcherAvailable: false }, { channel: 'wayke', status: 'disconnected', accountReference: null, dispatcherAvailable: false }];
-const createInput = { companyId: COMPANY, stockItemId: STOCK, title: snapshot.title, description: snapshot.description, photoIds: [PHOTO], requestId: REQUEST };
+const createInput = { expectedStockPriceOre: snapshot.priceGrossOre, companyId: COMPANY, stockItemId: STOCK, title: snapshot.title, description: snapshot.description, photoIds: [PHOTO], requestId: REQUEST };
 const saveInput = { ...createInput, listingId: LISTING, expectedVersion: 2 };
 const readyInput = { companyId: COMPANY, listingId: LISTING, expectedVersion: 1, requestId: REQUEST };
 const sendInput = { companyId: COMPANY, listingId: LISTING, expectedVersion: 2, channels: ['blocket'], requestId: REQUEST, expectedQuoteToken: TOKEN };
@@ -46,7 +46,7 @@ async function fixture(options = {}) {
       if (options.rpc) { const result = await options.rpc(name, args); if (result !== undefined) return result; }
       if (name === 'list_company_advertising') return { data: options.workspace ?? { listings: [listing], jobs: [job], channels: connections, nextPageKey: null, nextJobsPageKey: null }, error: options.rpcError ?? null };
       if (name === 'list_advertising_stock') return { data: options.stockPage ?? { stock: [{ id: STOCK, make: 'Volvo', model: 'V60', year: 2025, priceGrossOre: '25000000', status: 'available', purchasePriceOre: 'PRIVATE_COST', vin: 'SECRET_VIN' }], nextPageKey: null }, error: options.rpcError ?? null };
-      if (name === 'get_stock_advertising') return { data: options.details ?? { listing, jobs: [job], channels: connections }, error: options.rpcError ?? null };
+      if (name === 'get_stock_advertising') return { data: options.details ?? { stockPriceOre:snapshot.priceGrossOre, listing, jobs: [job], channels: connections }, error: options.rpcError ?? null };
       if (name === 'save_vehicle_advertisement') return { data: options.saveReceipt ?? { actorUserId: USER, requestId: args.p_request_id, listing: { ...listing, id: args.p_listing_id, version: args.p_expected_version + 1, status: 'draft', snapshot: { ...snapshot, title: args.p_title, description: args.p_description, photos: args.p_photo_ids.length ? [photo] : [], includeRegistrationNumber: args.p_include_registration_number, registrationNumber: args.p_include_registration_number ? 'ABC123' : null } } }, error: options.rpcError ?? null };
       if (name === 'mark_vehicle_advertisement_ready') return { data: options.readyReceipt ?? { actorUserId: USER, requestId: REQUEST, listing }, error: options.rpcError ?? null };
       if (name === 'get_advertising_send_quote') return { data: options.quote ?? quote(args.p_channels), error: options.rpcError ?? null };
@@ -136,7 +136,7 @@ test('create/save derive all prices from stock RPC, preserve description and pho
   const created = await actions.createAdvertisingListingAction(createInput);
   assert.equal(created.ok, true); assert.equal(created.receipt.listing.id, REQUEST); assert.equal(created.receipt.listing.version, 1);
   const parameters = calls.at(-1)[1];
-  assert.deepEqual(parameters, { p_company_id: COMPANY, p_stock_id: STOCK, p_listing_id: REQUEST, p_expected_version: 0, p_title: snapshot.title, p_description: snapshot.description, p_photo_ids: [PHOTO], p_include_registration_number: false, p_request_id: REQUEST });
+  assert.deepEqual(parameters, { p_expected_price_ore:snapshot.priceGrossOre, p_company_id: COMPANY, p_stock_id: STOCK, p_listing_id: REQUEST, p_expected_version: 0, p_title: snapshot.title, p_description: snapshot.description, p_photo_ids: [PHOTO], p_include_registration_number: false, p_request_id: REQUEST });
   assert.equal('priceGrossOre' in parameters, false);
   const saved = await actions.saveAdvertisingListingAction({ ...saveInput, includeRegistrationNumber: true });
   assert.equal(saved.ok, true); assert.equal(saved.receipt.listing.version, 3); assert.equal(saved.receipt.listing.snapshot.registrationNumber, 'ABC123');

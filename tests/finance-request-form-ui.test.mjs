@@ -97,3 +97,78 @@ test('blocked identity removal keeps finance conflict blocked and its original r
   assert.equal(await p.evaluate(()=>window.fixture.writes.length),1);assert.equal(await p.evaluate(()=>sessionStorage.length),1);
  }finally{await p.close();}
 });
+test('finance keeps the chosen deal across a cancelled search and revalidates the same id after reload',async()=>{
+ const {p,s}=await setup();try{
+  const row=deal(900);
+  await open(p,pageFor([row]));
+  await p.getByRole('button',{name:'Välj QA00900'}).click();
+  await p.getByLabel('Önskat finansbelopp, kr').fill('150000');
+  await answer(p,pageFor([],{filtered:0}));
+  await p.getByRole('searchbox').fill('Annan affär');
+  await p.getByRole('button',{name:'Sök',exact:true}).click();
+  await p.getByRole('button',{name:'Stäng affärsväljaren'}).click();
+  await expect(p.locator('[name=deal_id]')).toHaveValue(row.id);
+  await answer(p,pageFor([row]));
+  await p.evaluate(s=>window.mountFinance({snapshot:s,companyId:s.organization.id}),s);
+  await p.waitForFunction(()=>window.fixture.reads.length===3);
+  assert.equal(await p.evaluate(()=>window.fixture.reads.at(-1).input.query),row.id);
+  await expect(p.locator('[name=deal_id]')).toHaveValue(row.id);
+  await p.getByRole('button',{name:'Skicka intresseanmälan'}).click();
+  await p.waitForFunction(()=>window.fixture.writes.length===1);
+  const input=await p.evaluate(()=>window.fixture.writes[0].input);
+  assert.equal(input.dealId,row.id);
+  assert.equal(input.requestedAmount,'150000');
+ }finally{await p.close();}
+});
+test('finance requires active removal after a changed deal and blocks a cancelled choice',async()=>{
+ const {p}=await setup();try{
+  const row=deal(1);
+  await open(p,pageFor([row]));
+  const choose=p.getByRole('button',{name:'Välj QA00001'});
+  await choose.click();
+  await p.getByLabel('Önskat finansbelopp, kr').fill('150000');
+  await answer(p,pageFor([{...row,status:'cancelled'}]));
+  await p.getByRole('button',{name:'Uppdatera',exact:true}).click();
+  await expect(choose).toBeDisabled();
+  await expect(choose.locator('..')).toContainText('Avbruten');
+  await expect(p.locator('[name=deal_id]')).toHaveValue('');
+  await expect(p.getByRole('button',{name:'Skicka intresseanmälan'})).toBeDisabled();
+  await p.getByRole('button',{name:'Ta bort koppling'}).click();
+  await expect(p.getByLabel('Önskat finansbelopp, kr')).toHaveValue('150000');
+  await p.getByRole('button',{name:'Skicka intresseanmälan'}).click();
+  await p.waitForFunction(()=>window.fixture.writes.length===1);
+  assert.equal(await p.evaluate(()=>window.fixture.writes[0].input.dealId),null);
+ }finally{await p.close();}
+});
+test('the verified finance receipt opens the same application id',async()=>{
+ const {p,s}=await setup({width:320});try{
+  await p.evaluate(s=>window.mountFinance({snapshot:s,companyId:s.organization.id,onOpenCase:id=>window.openedCase=id}),s);
+  await p.getByLabel('Önskat finansbelopp, kr').fill('150000');
+  await p.getByRole('button',{name:'Skicka intresseanmälan'}).click();
+  const id='90000000-0000-4000-8000-000000000001';
+  await expect(p.getByRole('status')).toContainText(id);
+  await p.getByRole('button',{name:'Visa ärendet'}).click();
+  assert.equal(await p.evaluate(()=>window.openedCase),id);
+ }finally{await p.close();}
+});
+test('a deal cancelled from another tab invalidates the selection on submit without silently retrying standalone',async()=>{
+ const {p}=await setup();try{
+  const row=deal(42);
+  await open(p,pageFor([row]));
+  await p.getByRole('button',{name:'Välj QA00042'}).click();
+  await p.getByRole('button',{name:'Stäng affärsväljaren'}).click();
+  await p.getByLabel('Önskat finansbelopp, kr').fill('150000');
+  await p.evaluate(id=>window.fixture.responses.createFinanceIntakeRequest=[{
+   ok:false,code:'invalid_input',message:'Affären är avbruten.',invalidatedDealId:id
+  }],row.id);
+  const submit=p.getByRole('button',{name:'Skicka intresseanmälan'});
+  await submit.click();
+  await expect(p.getByRole('alert')).toContainText('Affären är avbruten');
+  await expect(submit).toBeDisabled();
+  await expect(p.locator('[name=deal_id]')).toHaveValue('');
+  await expect(p.getByLabel('Önskat finansbelopp, kr')).toHaveValue('150000');
+  assert.equal(await p.evaluate(()=>window.fixture.writes.length),1);
+  await p.getByRole('button',{name:'Ta bort koppling'}).click();
+  await expect(submit).toBeEnabled();
+ }finally{await p.close();}
+});

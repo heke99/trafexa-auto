@@ -45,7 +45,13 @@ test('vehicle dialogs restore their exact opener after close, Escape and backdro
 test('closing a stock-intake form after entering data restores the create button without submitting',async()=>{
  const p=await setup({section:'inventory',demo:false});try{
   const opener=p.getByRole('button',{name:'Lägg till bil',exact:true});await opener.click();await p.getByLabel('Registreringsnummer',{exact:true}).fill('QAFOCUS');
-  await p.getByRole('button',{name:'Stäng',exact:true}).click();await expect(opener).toBeFocused();
+  const confirmation=p.waitForEvent('dialog');
+  const closing=p.getByRole('button',{name:'Stäng',exact:true}).click();
+  const prompt=await confirmation;
+  const message=prompt.message();
+  await prompt.accept();await closing;
+  assert.match(message,/osparade ändringar/);
+  await expect(opener).toBeFocused();
   assert.equal(await p.evaluate(()=>window.fixture.writes.length),0);
  }finally{await p.close();}
 });
@@ -112,4 +118,70 @@ test('short dealer navigation scrolls every destination into view on mobile and 
    assert.equal(await p.evaluate(()=>window.fixture.writes.length),0);
   }finally{await p.close();}
  }
+});
+
+for(const width of [390,1440])for(const [section,label,key,value] of [
+ ['inventory','Lägg till bil','registration_number','ABC123'],
+ ['customers','Lägg till kund','name','Testkund'],
+ ['finance','Anmäl finansbehov','requested_amount','25000']
+])test(`unsaved ${section} survives cancelled dismissal and navigation at ${width}px`,async()=>{
+ const p=await setup({width,section,demo:false});
+ try{
+  const open=p.getByRole('button',{name:label,exact:true});
+  await open.click();
+  const dialog=p.getByRole('dialog'),input=dialog.locator('[name='+key+']');
+  await input.fill(value);
+  let prompts=0,discard=false;
+  p.on('dialog',async message=>{prompts++;if(discard)await message.accept();else await message.dismiss();});
+  for(const close of [()=>p.keyboard.press('Escape'),()=>dialog.getByRole('button',{name:'Stäng',exact:true}).click(),()=>p.mouse.click(2,2)]){
+   await close();await expect(input).toHaveValue(value);
+  }
+  assert.equal(prompts,3);
+  assert.equal(await p.evaluate(()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true}))),true);
+  discard=true;await p.keyboard.press('Escape');await expect(dialog).toHaveCount(0);
+  assert.equal(prompts,4);
+  await open.click();await expect(input).not.toHaveValue(value);
+  await p.keyboard.press('Escape');await expect(dialog).toHaveCount(0);
+  assert.equal(prompts,4);
+ }finally{await p.close();}
+});
+test('edited customer and finance forms stay scoped across A to B to A and an open role change',async()=>{
+ const p=await harness.page(390);
+ try{
+  const a=snapshot({size:1}), b=snapshot({size:1,companyId:'10000000-0000-4000-8000-000000000033'});
+  a.organization.name='Exempel A';
+  b.organization.name='Exempel B';
+  a.memberships=b.memberships=[a.membership,b.membership];
+  const mount=(s,section)=>p.evaluate(props=>window.mountWorkspace(props),{snapshot:s,section,demo:false});
+  const dialog=p.getByRole('dialog');
+  for(const [section,label,key,first,second] of [
+   ['customers','Lägg till kund','name','Kund hos A','Kund hos B'],
+   ['finance','Anmäl finansbehov','requested_amount','150000','175000']
+  ]){
+   const open=p.getByRole('button',{name:label,exact:true});
+   const field=dialog.locator('[name='+key+']');
+   for(const [scope,value] of [[a,first],[b,second],[a,first]]){
+    await mount(scope,section);
+    await expect(dialog).toHaveCount(0);
+    await open.click();
+    await expect(field).toHaveValue('');
+    await expect(dialog.locator('[name=expected_company_id]')).toHaveValue(scope.organization.id);
+    await field.fill(value);
+    await mount(scope,section);
+    await expect(field).toHaveValue(value);
+   }
+   const viewer={...a,membership:{...a.membership,role:'viewer'}};
+   viewer.memberships=[viewer.membership,b.membership];
+   await mount(viewer,section);
+   await expect(dialog).toHaveCount(0);
+   await expect(open).toBeDisabled();
+   await mount(a,section);
+   await expect(dialog).toHaveCount(0);
+   await open.click();
+   await expect(field).toHaveValue('');
+   await p.keyboard.press('Escape');
+   await expect(dialog).toHaveCount(0);
+  }
+  assert.equal(await p.evaluate(()=>window.fixture.writes.length),0);
+ }finally{await p.close();}
 });

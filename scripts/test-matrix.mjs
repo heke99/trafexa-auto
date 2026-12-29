@@ -40,12 +40,14 @@ else{
   if(['DOCKER_HOST','DOCKER_CONTEXT','DOCKER_TLS','DOCKER_TLS_VERIFY','DOCKER_CERT_PATH'].includes(key) ||
     /^TRAFEXA_[A-Z_]+_TEST_CONTAINER$/.test(key))delete environment[key];
  }
- const run=(cmd,args,extra={})=>{const r=spawnSync(cmd,args,{cwd:root,stdio:'inherit',env:environment,...extra});if(r.status!==0)throw Error(`${cmd} exited ${r.status}`);};
+ const run=(cmd,args,extra={})=>{const r=spawnSync(cmd,args,{cwd:root,stdio:'inherit',env:environment,...extra});if(r.error)throw r.error;if(r.status!==0)throw Error(`${cmd} exited ${r.status}`);};
  if(mode!=='native')run(process.execPath,['--test','--test-concurrency=2',...selected.map(r=>r.file)]);
  else for(const row of selected){
   if(spawnSync('docker',['--host=unix:///var/run/docker.sock','inspect',row.container],{stdio:'ignore',env:environment}).status===0)throw Error(`Refusing to reuse existing container ${row.container}`);
   run('docker',['--host=unix:///var/run/docker.sock','run','--detach','--rm','--network=none','--name',row.container,'-e','POSTGRES_PASSWORD=synthetic-test-only','postgres:17.6']);
- try{let ready=false;for(let i=0;i<100;i++){if(spawnSync('docker',['--host=unix:///var/run/docker.sock','exec',row.container,'pg_isready','-h','127.0.0.1','-U','postgres'],{stdio:'ignore',env:environment}).status===0){ready=true;break;}await new Promise(r=>setTimeout(r,100));}if(!ready)throw Error('Postgres did not become ready');const prerequisite=nativePrerequisites.get(row.file);if(prerequisite)run(process.execPath,['--test',prerequisite]);run(process.execPath,['--test',row.file]);}
+ try{let ready=false;for(let i=0;i<100;i++){if(spawnSync('docker',['--host=unix:///var/run/docker.sock','exec',row.container,'pg_isready','-h','127.0.0.1','-U','postgres'],{stdio:'ignore',env:environment}).status===0){ready=true;break;}await new Promise(r=>setTimeout(r,100));}if(!ready)throw Error('Postgres did not become ready');const prerequisite=nativePrerequisites.get(row.file);if(prerequisite)run(process.execPath,['--test',prerequisite]);// Bound the whole file, including synchronous migration and fixture work.
+  const renewal=row.file==='tests/customer-document-renewal-native.mjs';
+  run(process.execPath,['--test',row.file],renewal?{timeout:420_000}:{});}
   finally{run('docker',['--host=unix:///var/run/docker.sock','rm','--force',row.container]);}
  }
 }

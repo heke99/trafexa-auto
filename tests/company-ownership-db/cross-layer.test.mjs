@@ -86,12 +86,24 @@ test('ownership cross-layer: only reviewed two-party acceptance swaps exact memb
   assert.equal(receipt.transfer.status,'pending');assert.equal(receipt.transfer.from.userId,OWNER);assert.equal(receipt.transfer.to.userId,ADMIN);
   assert.deepEqual((await roles()).map(m=>m.role),['owner','admin','sales']);
   const recipient=await integration({actor:ADMIN});const pending=await page(recipient);assert.equal(pending.canAccept,true);assert.equal(pending.canRequest,false);
+  // The two users keep independent clients throughout the handover.
+  const teamPage=async client=>success(await client.team.listCompanyTeamAction({companyId:COMPANY}),client);
+  const oldTeam=await teamPage(owner);
+  const recipientTeam=await teamPage(recipient);
+  assert.deepEqual([oldTeam.actorRole,recipientTeam.actorRole],['owner','admin']);
   const accept=resolution(pending),accepted=success(await recipient.actions.acceptCompanyOwnershipTransferAction(accept),recipient).receipt;
   assert.equal(accepted.transfer.status,'accepted');assert.equal(accepted.transfer.version,2);
   assert.deepEqual((await roles()).map(m=>[m.role,m.version]),[['admin',2],['owner',2],['sales',1]]);
-  const team=success(await recipient.team.listCompanyTeamAction({companyId:COMPANY}),recipient);
-  assert.equal(team.actorRole,'owner');assert.equal(team.members.find(m=>m.userId===OWNER).role,'admin');
-  assert.equal((await page(owner)).actorRole,'admin');
+  for(const [client,role,canRequest] of [[owner,'admin',false],[recipient,'owner',true]]){
+    const team=await teamPage(client);
+    assert.equal(team.actorRole,role);
+    assert.equal(team.members.find(m=>m.userId===OWNER).role,'admin');
+    assert.equal(team.members.find(m=>m.userId===ADMIN).role,'owner');
+    const fresh=await page(client);
+    assert.equal(fresh.actorRole,role);
+    assert.equal(fresh.canAccept,false);
+    assert.equal(fresh.canRequest,canRequest);
+  }
   assert.deepEqual(success(await owner.actions.requestCompanyOwnershipTransferAction(input),owner).receipt,receipt,'Historical request survives sender demotion to admin');
   assert.deepEqual(success(await recipient.actions.acceptCompanyOwnershipTransferAction(accept),recipient).receipt,accepted,'Historical accept survives recipient promotion to owner');
   assert.deepEqual(await counts(),{transfers:1,audits:2,teamVersion:3});

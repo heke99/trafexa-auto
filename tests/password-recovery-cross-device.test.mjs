@@ -21,7 +21,7 @@ async function harness(options={}){
    signOut:async input=>{events.push(['signout',input]);if(options.logoutThrows)throw Error('PRIVATE logout secret');return{error:options.logoutError?{message:'PRIVATE logout rejection'}:null};},
   }};}},
  });
- return{values,events,cookieEvents,loader,async submit({password='long-fixture-password',next='/my-contracts?contract=fixture'}={}){const f=new FormData();f.set('passwordMode','recovery');f.set('recoveryFingerprint',fingerprint(token));f.set('password',password);f.set('next',next);f.set('token_hash','b'.repeat(56));f.set('email','attacker@example.invalid');try{await loader.load('@/lib/data/actions').updatePasswordAction(f);assert.fail('Expected redirect');}catch(e){assert.ok(e.url);const url=new URL(e.url,'https://app.trafexa.com');assert.doesNotMatch(url.href,/PRIVATE|secret|token_hash|attacker/);return url;}}};
+ return{values,events,cookieEvents,loader,async submit({password='long-fixture-password',next='/my-contracts?contract=fixture',selector=token}={}){const f=new FormData();f.set('passwordMode','recovery');f.set('recoveryFingerprint',fingerprint(selector));f.set('password',password);f.set('next',next);f.set('token_hash','b'.repeat(56));f.set('email','attacker@example.invalid');try{await loader.load('@/lib/data/actions').updatePasswordAction(f);assert.fail('Expected redirect');}catch(e){assert.ok(e.url);const url=new URL(e.url,'https://app.trafexa.com');assert.doesNotMatch(url.href,/PRIVATE|secret|token_hash|attacker/);return url;}}};
 }
 test('recovery GET is inert even with no session or PKCE verifier, strictly scoped and scanner-safe',async()=>{
  const h=await harness(),get=h.loader.load('@/app/auth/recovery/route').GET;
@@ -82,4 +82,24 @@ test('rendered session intent refuses a newly appeared recovery cookie or a diff
   await assert.rejects(()=>h.loader.load('@/lib/data/actions').updatePasswordAction(form),error=>{const r=new URL(error.url,'https://app.trafexa.com');assert.equal(r.pathname,options.cookie?'/reset-password':'/forgot-password');assert.equal(r.searchParams.has('success'),false);return true;});
   assert.equal(h.events.some(v=>Array.isArray(v)&&['verify','password','signout'].includes(v[0])),false);if(options.cookie)assert.deepEqual(h.events,[]);
  }
+});
+
+test('SSR recovery email preserves GoTrue PKCE prefix through the form and verification',async()=>{
+ const h=await harness(),selector='pkce_'+token;
+ const get=h.loader.load('@/app/auth/recovery/route').GET;
+ const r=await get({nextUrl:new URL('https://app.trafexa.com/auth/recovery?token_hash='+selector)});
+ assert.equal(r.url,'https://app.trafexa.com/reset-password');
+ assert.equal(h.values.get('trafexa-password-recovery'),selector);
+ assert.deepEqual(h.events,[]);
+ const result=await h.submit({selector,next:'/dashboard'});
+ assert.equal(result.pathname,'/login');
+ assert.ok(result.searchParams.has('success'));
+ assert.deepEqual(h.events[1],['verify',{token_hash:selector,type:'recovery'}]);
+ assert.equal(h.values.has('trafexa-password-recovery'),false);
+});
+test('recovery accepts only supported GoTrue token formats',async()=>{
+ const {loader}=await harness();
+ const {validPasswordRecoveryToken:valid}=loader.load('@/lib/auth/password-recovery-token');
+ for(const t of [token,'a'.repeat(64),'pkce_'+token])assert.equal(valid(t),true);
+ for(const t of ['pkce_','pkce_'+token.slice(1),'pkce_'+'a'.repeat(64),'pkce_pkce_'+token,'PKCE_'+token])assert.equal(valid(t),false);
 });

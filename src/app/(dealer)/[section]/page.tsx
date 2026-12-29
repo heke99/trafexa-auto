@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 export const metadata = { robots: { index: false, follow: false } };
 export default async function WorkspacePage({ params, searchParams }: {
   params: Promise<{ section: string }>;
-  searchParams: Promise<{ error?: string; success?: string }>;
+  searchParams: Promise<{ error?: string; success?: string; dealId?: string; archived?: string }>;
 }) {
   const { section } = await params;
   if (!WORKSPACE_SECTIONS.includes(section)) notFound();
@@ -28,6 +28,10 @@ export default async function WorkspacePage({ params, searchParams }: {
   if (!snapshot.organization && !snapshot.memberships.length && snapshot.hasSuspendedCompany) return <CompanySuspended/>;
   if (!snapshot.organization && !snapshot.memberships.length) redirect('/onboarding');
   if (!snapshot.organization && section !== 'settings') redirect('/settings');
+  if (section === 'deals' && typeof query.dealId === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(query.dealId)) {
+    snapshot.initialDealId = query.dealId.toLowerCase();
+    snapshot.initialDealArchived = query.archived === '1';
+  }
   const notice = query.error ? { type: 'error' as const, message: query.error } : query.success ? { type: 'success' as const, message: query.success } : !snapshot.organization ? { type: 'error' as const, message: 'Ditt tidigare företagsval är inte längre tillgängligt. Välj ett aktivt företag nedan för att fortsätta.' } : undefined;
   return <DealerWorkspace canManagePlatform={Boolean(admin)} snapshot={snapshot} section={section as WorkspaceSection} notice={notice} />;
 }

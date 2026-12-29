@@ -387,3 +387,47 @@ for(const width of [320,1280]){
 scenario('register UI harness performs zero HTTP POSTs and has no uncaught browser errors',async()=>{
  assert.deepEqual(harness.audit.posts,[]);assert.deepEqual(harness.audit.errors,[]);return {httpPosts:0,uncaughtBrowserErrors:0};
 });
+
+for(const timezone of ['Europe/Stockholm','UTC','America/New_York'])scenario('vehicle purchase date and mileage in '+timezone,async()=>{
+ const page=await harness.page(390,timezone);
+ const item=remoteStock();item.vehicles.mileage_km=2000001;
+ try{
+  const dates=await page.evaluate(()=>['2026-10-01','2026-10-25','2027-01-01','2026-09-30T22:30:00Z','2026-12-31T23:30:00Z','2026-03-29T01:10:00Z'].map(window.formatDealerDay));
+  assert.deepEqual(dates,['2026-10-01','2026-10-25','2027-01-01','2026-10-01','2027-01-01','2026-03-29']);
+  await page.evaluate(({result,props})=>{window.fixture.defaults.register=result;window.mountWorkspace(props)},{result:registerPage({kind:'inventory',rows:[item]}),props:{snapshot:snapshot({size:1}),section:'inventory'}});
+  await readCount(page,1);await idleRegister(page);
+  const card=await openStock(page,item);
+  await expect(card).toContainText('2026-10-01');
+  await expect(card).toContainText('200 000,1 mil');
+  return dates;
+ }finally{await page.close()}
+});
+
+scenario('manual stock form uses 2 million kilometre limit',async()=>{
+ const page=await setupWorkspace();
+ try{
+  await page.getByRole('button',{name:'Lägg till bil',exact:true}).first().click();
+  const field=page.getByLabel('Mätarställning, km');
+  for(const n of [1999999,2000000,2000001]){
+   await field.fill(String(n));
+   assert.equal(await field.evaluate(e=>e.validity.valid),n<=2000000);
+  }
+  return '2 000 000 km';
+ }finally{await page.close()}
+});
+scenario('finance history deal links open exactly one active or archived deal by id',async()=>{
+ const target=deal(1205);
+ for(const archived of [false,true]){
+  const page=await setupRegister('deals',registerPage({kind:'deals',rows:[{...target,archived}],filtered:1}),{
+   snapshot:{...snapshot({size:1}),initialDealId:target.id,initialDealArchived:archived}
+  });
+  try{
+   assert.deepEqual(await rowIds(page),[target.id]);
+   const [{input}]=await page.evaluate(()=>window.fixture.reads);
+   assert.equal(input.query,target.id);
+   assert.equal(input.status,archived?'archived':'all');
+   assert.equal(input.expectedCompanyId,COMPANY);
+  }finally{await page.close();}
+ }
+ return {id:target.id};
+});

@@ -67,3 +67,60 @@ test('completed delivery date stays Swedish even when the dealer browser is in a
  try{await open(page);await expect(page.getByRole('status')).toContainText('Leverans registrerad 2026-11-15.');}
  finally{await page.close();}
 });
+
+for (const paid of ['1500000', '200000']) test('payment draft stays bound after refreshed trade balance ' + paid, async () => {
+  const source = {...tradePage().source, amountDueOre:'1500000', tradeIn:{...trade,valueOre:'11000000',debtOre:'500000',netCashOre:'1500000',customerIncomingOre:'1500000',customerPayoutOre:'0',lenderPaymentOre:'500000'}};
+  const page = await setup({}, tradePage({source}));
+  try {
+    await open(page);
+    const category = page.getByLabel('Betalning som ska stämmas av', {exact:true});
+    const amount = page.getByLabel('Avstämt belopp, kr');
+    const reference = page.getByLabel('Unik referens från bankunderlaget');
+    const reason = page.getByLabel('Underlagsreferens eller notering');
+    await amount.fill('3000');
+    await reference.fill('KUND-3000');
+    await reason.fill('Inkommande från kund');
+    const reload = page.getByRole('button',{name:'Läs in aktuell avstämning'});
+    await reload.click();
+    await expect(amount).toHaveValue('3000');
+    await page.evaluate(paid=>{
+      const previous = window.fixture.page;
+      window.fixture.page={...previous,version:1,registeredOre:paid,settlement:{...previous.settlement,customerIncomingOre:paid}};
+    },paid);
+    await reload.click();
+    await expect(category).toHaveValue('');
+    await expect(page.getByRole('button',{name:'Granska betalning'})).toBeDisabled();
+    if (paid==='200000') {
+      await category.selectOption('customer_incoming');
+      await expect(amount).toHaveValue('3000');
+      await expect(reference).toHaveValue('KUND-3000');
+    }
+    await category.selectOption('lender_payment');
+    await expect(amount).toHaveValue('');
+    await expect(reference).toHaveValue('');
+    await expect(reason).toHaveValue('');
+    assert.equal(await page.evaluate(()=>window.fixture.calls.length),0);
+  } finally { await page.close(); }
+});
+
+test('rejects malformed Swedish groups before review while preserving exact öre',async()=>{
+  const page = await setup();
+  try {
+    await open(page);
+    const amount = page.getByLabel('Inbetalt belopp, kr');
+    await page.getByLabel('Unik referens från bankunderlaget').fill('BANK-TEST');
+    await page.getByLabel('Anteckning om avstämningen').fill('Kontrollerat eget bankunderlag');
+    const next = page.getByRole('button',{name:'Granska inbetalning',exact:true});
+    await amount.fill('100 50');
+    await next.click();
+    await expect(page.getByRole('alert')).toContainText('decimaler');
+    await expect(page.getByRole('region',{name:'Granska avstämning'})).toHaveCount(0);
+    for(const [text,expected] of [['100,50','100,50 kr'], ['10 050,00','10 050,00 kr']]){
+      await amount.fill(text);
+      await next.click();
+      await expect(page.getByRole('region',{name:'Granska avstämning'})).toContainText(expected);
+      await page.getByRole('button',{name:'Tillbaka',exact:true}).click();
+    }
+    assert.equal(await page.evaluate(()=>window.fixture.calls.length),0);
+  }finally{await page.close();}
+});

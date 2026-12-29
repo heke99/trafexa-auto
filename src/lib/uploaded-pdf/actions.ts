@@ -8,8 +8,29 @@ import {renderUploadedPdfArtifacts} from './pdf';
 import {UPLOADED_PDF_CONSENT,canRetryUploadedPdfMail,uploadedPdfLinkStatus,type UploadedPdfResult,type UploadedPdfPage,type UploadedPdfSource} from './types';
 const uuid=z.string().uuid(),hash=z.string().regex(/^[a-f0-9]{64}$/);
 function failure(e:unknown):UploadedPdfResult<never>{if(e instanceof ContractPdfValidationError)return{ok:false,code:'invalid_input',message:e.message};const code=e&&typeof e==='object'&&'code'in e?String(e.code):'';const c=['42501','access_denied','unauthenticated'].includes(code)?'access_denied':code==='40001'||code==='conflict'?'conflict':code==='22023'||code==='invalid_input'||e instanceof z.ZodError?'invalid_input':'unavailable';return{ok:false,code:c,message:c==='access_denied'?'Din behörighet till dokumentet kunde inte verifieras.':c==='conflict'?'Dokumentet har ändrats. Uppdatera underlaget.':c==='invalid_input'?'Kontrollera namn och bekräfta att du har granskat PDF-originalet.':'Resultatet kunde inte bekräftas. Uppdatera för att kontrollera det sparade dokumentet.'};}
-export async function listUploadedPdfAction(value:{companyId:string;dealId:string}):Promise<UploadedPdfResult<{page:UploadedPdfPage;transportConfigured:boolean}>>{try{const v=z.object({companyId:uuid,dealId:uuid}).strict().parse(value),c=await requireDealerSigningContext(v.companyId),r=await pdfRpc(c.db as never,'list_uploaded_pdf_signings',{p_company_id:v.companyId,p_deal_id:v.dealId}) as Record<string,unknown>;
- if(r.actorId!==c.userId||r.companyId!==v.companyId||r.dealId!==v.dealId||typeof r.recipientName!=='string'||typeof r.recipientEmail!=='string'||!Array.isArray(r.documents)||r.documents.length>20)throw Error('Invalid page');const documents=r.documents.map(d=>uploadedPdfSource(d,v));await freshUploadedPdfDealer(c);return{ok:true,page:{...v,actorId:c.userId,recipientName:r.recipientName,recipientEmail:r.recipientEmail,documents},transportConfigured:pdfEmailConfigured()};}catch(e){return failure(e);}}
+export async function listUploadedPdfAction(value:{companyId:string;dealId:string;pendingOnly?:boolean;beforeId?:string|null}):Promise<UploadedPdfResult<{page:UploadedPdfPage;transportConfigured:boolean}>>{
+  try {
+    const v=z.object({companyId:uuid,dealId:uuid,pendingOnly:z.boolean().default(false),beforeId:uuid.nullable().default(null)}).strict().parse(value);
+    const c=await requireDealerSigningContext(v.companyId);
+    const r=await pdfRpc(c.db as never,'list_uploaded_pdf_signings_page',{
+      p_company_id:v.companyId,p_deal_id:v.dealId,p_pending_only:v.pendingOnly,p_before_id:v.beforeId,
+    }) as Record<string,unknown>;
+    if(r.actorId!==c.userId||r.companyId!==v.companyId||r.dealId!==v.dealId||
+      r.pendingOnly!==v.pendingOnly||r.beforeId!==v.beforeId||typeof r.hasMore!=='boolean'||
+      typeof r.recipientName!=='string'||typeof r.recipientEmail!=='string'||
+      !Array.isArray(r.documents)||r.documents.length>20||(r.hasMore&&r.documents.length!==20))throw Error('Invalid page');
+    const documents=r.documents.map(d=>uploadedPdfSource(d,v));
+    if(documents.some(d=>d.id===v.beforeId||(v.pendingOnly&&d.status!=='pending'))||
+      new Set(documents.map(d=>d.id)).size!==documents.length)throw Error('Invalid page contents');
+    await freshUploadedPdfDealer(c);
+    return{ok:true,page:{...v,actorId:c.userId,recipientName:r.recipientName,recipientEmail:r.recipientEmail,documents,hasMore:r.hasMore},transportConfigured:pdfEmailConfigured()};
+   }catch(e){
+    const result=failure(e);
+    return !result.ok&&result.code!=='access_denied'
+      ?{...result,message:'PDF-listan kunde inte läsas in. Kontrollera affären och försök igen.'}
+      :result;
+  }
+}
 export async function requestUploadedPdfAction(value:{companyId:string;sourceId:string;documentHash:string;fullName:string;acknowledged:boolean;requestId:string}):Promise<UploadedPdfResult<{source:UploadedPdfSource;delivery:string}>>{try{const v=z.object({companyId:uuid,sourceId:uuid,documentHash:hash,fullName:z.string().trim().min(2).max(160),acknowledged:z.literal(true),requestId:uuid}).strict().parse(value),c=await requireDealerSigningContext(v.companyId,true),service=uploadedPdfService();await assertContractPdfName(v.fullName);
  const current=await pdfRpc(c.db as never,'get_uploaded_pdf_source',{p_company_id:v.companyId,p_source_id:v.sourceId}) as Record<string,unknown>;if(current.actorId!==c.userId)throw Error('Actor changed');const s=uploadedPdfSource(current.source,{companyId:v.companyId,id:v.sourceId});if(s.documentHash!==v.documentHash)throw Error('Document changed');await renderUploadedPdfArtifacts(await originalPdf(service,s),s,{companySignature:{actorId:c.userId,fullName:v.fullName,signedAt:new Date().toISOString(),documentHash:s.documentHash,consentVersion:UPLOADED_PDF_CONSENT}});await freshUploadedPdfDealer(c,true);
  const r=await pdfRpc(c.db as never,'request_uploaded_pdf_signing',{p_company_id:v.companyId,p_source_id:v.sourceId,p_document_hash:v.documentHash,p_full_name:v.fullName,p_acknowledged:true,p_request_id:v.requestId}) as Record<string,unknown>;if(r.actorId!==c.userId||r.requestId!==v.requestId)throw Error('Receipt changed');let source=uploadedPdfSource(r.source,{companyId:v.companyId,id:v.sourceId});await freshUploadedPdfDealer(c,true);const delivery=await dispatchUploadedPdf(service,source.id,'invitation');await freshUploadedPdfDealer(c,true);const read=await pdfRpc(c.db as never,'get_uploaded_pdf_source',{p_company_id:v.companyId,p_source_id:v.sourceId}) as Record<string,unknown>;if(read.actorId!==c.userId)throw Error('Actor changed');source=uploadedPdfSource(read.source,{companyId:v.companyId,id:v.sourceId});await freshUploadedPdfDealer(c,true);return{ok:true,source,delivery};}catch(e){return failure(e);}}

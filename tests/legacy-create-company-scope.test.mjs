@@ -164,3 +164,12 @@ for (const action of actions) {
     assert.equal(current.result.searchParams.has('success'), false); assert.deepEqual(current.request.saved, []); assert.deepEqual(current.request.revalidated, []);
   });
 }
+
+test('vehicle creation enforces the manual kilometre limit at the server',async()=>{
+ const h=await harness();
+ for(const mileage of [1999999,2000000,2000001]){
+  const fields={...actions[0].fields,expected_company_id:A,mileage_km:String(mileage)};
+  const {request}=await h.request({},()=>destination(()=>h.actions.createVehicleAction(form(fields))));
+  assert.deepEqual(request.saved.map(s=>s.value.mileage),mileage<=2000000?[mileage]:[]);
+ }
+});

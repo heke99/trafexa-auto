@@ -58,3 +58,42 @@ test('expired completed PDF link hides retry while keeping signed downloads',asy
  assert.equal(h.state.providers.length,mails);
  assert.equal(h.errors.length,0);
 });
+
+test('41 PDF documents, keyset paging, pending filter and revoking the oldest invitation',async t=>{
+  const h=await harness(t,390), bytes=await pdfFixture();
+  const first=await h.upload(bytes);
+  assert.equal((await h.send(first.result.source)).ok,true);
+  for(let i=1;i<=40;i++) {
+    const current=await h.upload(bytes,id(600+i),'extra-'+i+'.pdf');
+    assert.equal(current.response.status,200);
+    if(i===19||i===20) {
+      const r=await h.actions.listUploadedPdfAction({companyId:C,dealId:D});
+      assert.ok(r.ok);
+      assert.equal(r.page.documents.length,20);
+      assert.equal(r.page.hasMore,i===20);
+    }
+  }
+  const link=new URL(h.state.providers[0].body.text.match(/https:\/\/[^\s]+/)[0]);
+  const guest=await h.context.newPage();
+  await guest.goto(h.origin+link.pathname+link.search);
+  await expect(guest.getByRole('heading',{name:'Granska och signera'})).toBeVisible();
+  const page=h.page;
+  await page.goto(h.origin);
+  const older=page.getByRole('button',{name:'Äldre dokument'});
+  await older.click();
+  await expect(page.getByRole('heading',{name:'extra-20.pdf'})).toBeVisible();
+  await older.click();
+  await expect(page.getByRole('heading',{name:'agreement.pdf'})).toBeVisible();
+  await expect(older).toHaveCount(0);
+  await page.getByRole('button',{name:'Nyare dokument'}).click();
+  await expect(page.getByRole('heading',{name:'extra-20.pdf'})).toBeVisible();
+  await page.getByRole('button',{name:'Visa bara väntande'}).click();
+  await expect(page.getByRole('heading',{name:'agreement.pdf'})).toBeVisible();
+  await page.locator('summary').filter({hasText:'Återkalla kundlänken'}).click();
+  await page.getByLabel('Orsak').fill('Återkalla testutskick');
+  await page.getByRole('button',{name:'Återkalla kundlänken'}).click();
+  await expect(page.getByText('Inga väntande dokument på sidan.')).toBeVisible();
+  await guest.reload();
+  await expect(guest.getByRole('heading',{name:'Dokumentet är inte tillgängligt'})).toBeVisible();
+  assert.deepEqual(h.errors,[]);
+});

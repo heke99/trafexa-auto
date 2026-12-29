@@ -182,3 +182,13 @@ test('unknown metadata save requires authoritative reconciliation; read failure 
   assert.equal(await page.evaluate(()=>window.fixture.reads.every(row=>row.companyId===window.fixture.source.companyId)),true);
  }finally{await page.close();}
 });
+
+test('demo Volvo has standard VAT, missing documentation and a gross difference of 42 249,50 kr',async()=>{
+ const page=await pageFixture({input:{...props,demo:true,item:{...props.item,vat_scheme:'standard',purchase_price_ore:24000000,asking_price_ore:28900000},costs:[{...props.costs[0],amount_ore:250000},{...props.costs[0],id:'second',amount_ore:425050}]}});
+ try{
+  await expect(page.getByText('42 249,50 kr',{exact:true})).toBeVisible();
+  await expect(page.getByText(/Vanlig moms. Avdragsunderlag saknas/)).toBeVisible();
+  await expect(page.getByText(/Momsmodellen behöver klassificeras/)).toHaveCount(0);
+  assert.equal(await page.evaluate(()=>window.fixture.reads.length+window.fixture.saves.length),0);
+ }finally{await page.close();}
+});

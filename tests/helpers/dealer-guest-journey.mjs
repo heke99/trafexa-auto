@@ -60,6 +60,9 @@ export async function setup(t){
 
 export async function journey(t,order){
  const h=await setup(t),{modules:a}=h;
+ const privateNote='Ring vid lunch';
+ const updated=await h.db.query('update public.customers set notes=$1 where company_id=$2 and id=(select customer_id from public.deals where company_id=$2 and id=$3) returning id',[privateNote,C,D]);
+ assert.equal(updated.rows.length,1);
  const form=new FormData();for(const[key,value]of Object.entries({deal_id:D,submission_id:id(100),company_id:C,gross_confirmed:'true',terms:'Kontrollerat fullständigt underlag utan externa betalningspåståenden',valid_until:new Date(Date.now()+30*86400000).toISOString().slice(0,10)}))form.set(key,value);
  const offer=success(await a.offer.createOfferVersionAction(form),'create offer');const published=success(await a.review.publishOfferReviewAction({companyId:C,dealId:D,offerId:offer.offerId,requestId:id(101)}),'publish offer');const offerCap=h.useMail('offer_invitation',published.review.id);
  const offered=success(await a.guest.getGuestCustomerDocumentAction({documentId:published.review.id}),'read guest offer');assert.equal(offered.document.review.offerVersion,2);
@@ -96,6 +99,9 @@ export async function journey(t,order){
  async function originals(){const output={};for(const format of ['pdf','evidence']){const route=h.loader.load(`src/app/customer-document/${format}/route.ts`),response=await route.GET(new Request(`https://app.trafexa.com/customer-document/${format}?document=${signing.id}`));assert.equal(response.status,200,`${format}: ${await(response.status===200?Promise.resolve(''):response.text())}`);assert.match(response.headers.get('Cache-Control'),/private, no-store/);assert.match(response.headers.get('Content-Disposition'),/-original/);const bytes=new Uint8Array(await response.arrayBuffer());assert.deepEqual(bytes,h.state.objects.get(archived[format].objectPath).bytes);assert.equal(digest(bytes),archived[format].sha256);output[format]=bytes;}assert.equal(JSON.parse(new TextDecoder().decode(output.evidence)).signedPdfSha256,digest(output.pdf));return output;}
  const original=await originals();assert.deepEqual(original,beforeDelivery,'Delivery must preserve exact guest PDF/evidence bytes');const dealerRoute=h.loader.load('src/app/api/contract-signings/[id]/pdf/route.ts');const dealerPdf=await dealerRoute.GET(new Request(`https://app.trafexa.com/api/contract-signings/${signing.id}/pdf?companyId=${C}`),{params:Promise.resolve({id:signing.id})});assert.equal(dealerPdf.status,200);assert.deepEqual(new Uint8Array(await dealerPdf.arrayBuffer()),original.pdf);
  assert.equal(h.state.guestAuthCalls,0);assert.equal((await h.db.query('select count(*)::int n from auth.users')).rows[0].n,1);assert.equal((await h.db.query('select count(*)::int n from private.account_approvals')).rows[0].n,1);assert.equal((await h.db.query('select count(*)::int n from public.memberships')).rows[0].n,1);
+ for(const value of [offered.document,draft,read.document,JSON.parse(new TextDecoder().decode(original.evidence)),...h.state.providers.map(mail=>mail.body)]){
+  assert.equal(JSON.stringify(value).includes(privateNote),false,'Internal customer note must not be sent to a guest or printed in a document');
+ }
  return{...h,signing,completed,archived,original,originals};
 }
 

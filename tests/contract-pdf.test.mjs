@@ -35,7 +35,7 @@ test('finite template replacements are single-pass literal plaintext and missing
 });
 test('known zero debt, signed payment and 13-digit payment remain exact while unknown attached debt is refused',async context=>{
   const draft=fixture();Object.assign(draft.sourceOffer.trade_in,{value_ore:'19900030',debt_ore:'0',net_trade_in_ore:'19900030',amount_to_pay_ore:'-1'});
-  let text=(await extract(await generateContractPdf(draft),context)).replace(/\s+/g,' ');if(!text)return;assert.ok(text.includes('Bekräftad skuld: 0,00 SEK'));assert.ok(text.includes('-0,01 SEK'));assert.ok(text.includes('överskott till kunden'));
+  let text=(await extract(await generateContractPdf(draft),context)).replace(/\s+/g,' ');if(!text)return;assert.ok(text.includes('Skuld enligt inbytesunderlaget: 0,00 SEK'));assert.ok(text.includes('inte verifierad hos kreditgivaren'));assert.ok(text.includes('-0,01 SEK'));assert.ok(text.includes('överskott till kunden'));
   Object.assign(draft.sourceOffer.trade_in,{value_ore:'1',debt_ore:'999999999999',net_trade_in_ore:'-999999999998',amount_to_pay_ore:'1999999999997'});draft.sourceOffer.sale_price_ore='999999999999';draft.sourceOffer.vat={rate_percent:25,amount_ore:'200000000000',net_price_ore:'799999999999'};
   text=(await extract(await generateContractPdf(draft),context)).replace(/\s+/g,' ');assert.ok(text.includes('19 999 999 999,97 SEK'));
   draft.sourceOffer.trade_in.debt_known=false;draft.sourceOffer.trade_in.debt_ore=null;await assert.rejects(generateContractPdf(draft));

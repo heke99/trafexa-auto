@@ -131,3 +131,28 @@ for(const readFailure of [{ok:false,code:'unavailable',message:'Underlaget kunde
   await reviewRequest(p);await ack(p);await p.getByRole('button',{name:'Skicka förfrågan om ägarroll'}).click();await expect(p.getByRole('alert')).toContainText(readFailure.throw?'registrerad':'Underlaget kunde inte läsas');assert.equal(await p.evaluate(()=>window.fixture.parentRefreshes),1);assert.equal(await p.evaluate(()=>window.fixture.requestCalls.length),1);assert.equal(await p.evaluate(()=>window.fixture.busyEvents.at(-1)),false);await expect(p.getByRole('button',{name:'Skicka förfrågan om ägarroll'})).toHaveCount(0);
  }finally{await p.close();}
 });
+test('two open ownership views agree after acceptance and the former owner loses the pending cancellation',async()=>{
+ const pending={...state(),canRequest:false,canCancel:true,transfer:transfer(),blockReason:'pending_transfer'};
+ const recipient={...pending,actorUserId:TARGET,actorRole:'admin',canCancel:false,canAccept:true,candidates:[]};
+ const current={...state(),teamVersion:9,owner:candidate,candidates:[owner],transfer:transfer('accepted')};
+ const sender=await setup(pending);
+ const receiver=await setup(recipient,{getResponses:[{ok:true,...recipient},{ok:true,...current,actorUserId:TARGET}]});
+ try{
+  await sender.getByLabel('Motivering för återkallande').fill('Kontroll inför byte');
+  await sender.getByRole('button',{name:'Granska återkallande'}).click();
+  await expect(sender.getByRole('checkbox')).toBeVisible();
+  await receiver.getByRole('button',{name:'Granska accept av ägarroll'}).click();
+  await ack(receiver);
+  await receiver.getByRole('button',{name:'Acceptera ägarrollen',exact:true}).click();
+  await expect(receiver.getByText('Aktuell ägarroll:')).toContainText(candidate.email);
+  await sender.evaluate(page=>window.fixture.page=page,{...current,actorRole:'admin',canRequest:false,candidates:[]});
+  await sender.getByRole('button',{name:'Uppdatera ägarrollen'}).click();
+  await expect(sender.getByText('Aktuell ägarroll:')).toContainText(candidate.email);
+  await expect(sender.getByRole('checkbox')).toHaveCount(0);
+  await expect(sender.getByLabel('Motivering för återkallande')).toHaveCount(0);
+  await expect(sender.getByLabel('Ny innehavare av ägarrollen')).toHaveCount(0);
+  await expect(receiver.getByLabel('Ny innehavare av ägarrollen')).toBeVisible();
+  assert.equal(await sender.evaluate(()=>window.fixture.cancelCalls.length),0);
+  assert.equal(await receiver.evaluate(()=>window.fixture.acceptCalls.length),1);
+ }finally{await sender.close();await receiver.close();}
+});

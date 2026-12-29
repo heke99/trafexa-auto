@@ -46,6 +46,7 @@ before(async () => {
       [resolve(repo, 'src/components/stock-import')]: unrelated,
       [resolve(repo, 'src/components/customer-leads')]: unrelated,
       [resolve(repo, 'src/components/finance-history')]: unrelated,
+      [resolve(repo, 'src/components/customer-profile')]: unrelated,
       [resolve(repo, 'src/components/customer-contact-log')]: unrelated,
       [resolve(repo, 'src/components/dealer-offer-reviews')]: unrelated,
       [resolve(repo, 'src/components/company-team')]: unrelated,
@@ -237,12 +238,18 @@ test('actual dealer followups open a customer outside the table sample, clear on
   await page.evaluate(outside=>{window.fixture={crmOutside:outside};},outside);await page.addScriptTag({path:bundle});
   await page.evaluate(snapshot=>window.mountArchiveFixture({workspace:true,snapshot,section:'customers'}),workspace('owner'));
   await page.getByRole('button',{name:'Öppna kund utanför tabellurvalet'}).click();
+  const card=page.getByRole('region',{name:'Kundkortsfixture'});
+  await expect(card).toHaveAttribute('data-customer',outside.id);
+  await expect(card).toHaveAttribute('data-company',company);
+  await expect(card).toHaveAttribute('data-can-edit','true');
   const log=page.getByRole('region',{name:'Kontaktfixture'});await expect(log).toHaveAttribute('data-customer',outside.id);await expect(log).toHaveAttribute('data-company',company);await expect(log).toHaveAttribute('data-can-edit','true');
   await page.getByRole('button',{name:'Neka kontaktåtkomst'}).click();await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button',{name:'Öppna kund utanför tabellurvalet'}).click();
   await page.evaluate(snapshot=>window.mountArchiveFixture({workspace:true,snapshot,section:'customers'}),workspace('viewer',otherCompany));
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button',{name:'Öppna kund utanför tabellurvalet'}).click();await expect(log).toHaveAttribute('data-company',otherCompany);await expect(log).toHaveAttribute('data-can-edit','false');
+  await expect(card).toHaveAttribute('data-company',otherCompany);
+  await expect(card).toHaveAttribute('data-can-edit','false');
  }finally{await page.close();}
 });
 

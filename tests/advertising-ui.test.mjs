@@ -66,7 +66,7 @@ test('actual draft uses a real stock choice, server price and opt-in plate; save
     await page.getByRole('button', { name: 'Skapa annonsutkast', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Granska annonsversion', exact: true })).toBeVisible();
     const payload = await page.evaluate(() => window.fixture.createCalls[0]);
-    assert.deepEqual(Object.keys(payload).sort(), ['companyId', 'description', 'includeRegistrationNumber', 'photoIds', 'requestId', 'stockItemId', 'title']);
+    assert.deepEqual(Object.keys(payload).sort(), ['companyId', 'description', 'expectedStockPriceOre', 'includeRegistrationNumber', 'photoIds', 'requestId', 'stockItemId', 'title']);
     assert.equal(payload.stockItemId, STOCK); assert.deepEqual(payload.photoIds, [PHOTO]); assert.equal(payload.includeRegistrationNumber, true);
     await page.getByRole('button', { name: 'Granska annonsversion', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Granska annonsversionen' })).toBeFocused();
@@ -369,4 +369,78 @@ test('a confirmed draft reload makes the visible usage draft count current',asyn
   await page.getByRole('button',{name:'Skapa annonsutkast',exact:true}).click();await expect(page.getByText('Annonsutkastet har sparats.',{exact:false})).toBeVisible();
   await expect(usage.getByText('Annonsutkast',{exact:true}).locator('..').locator('dd')).toHaveText('1');
  }finally{await page.close();}
+});
+
+for(const [price,direction] of [['24900000','sänks'],['32900000','höjs'],['28900000',null]])test('stock price comparison and draft confirmation '+price, async ()=>{
+ const page=await setup({listings:[listing('draft')],photos:[photo()]});
+ try {
+  await page.evaluate(price=>window.fixture.stock[0].priceGrossOre=price,price);
+  await chooseStock(page);
+  await page.getByLabel('Annonsbeskrivning').fill('Ny text');
+  const save=page.getByRole('button',{name:'Spara ny utkastversion'});
+  await expect(page.getByText('Annonsreferens '+LISTING,{exact:true})).toBeVisible();
+  const current=new Intl.NumberFormat('sv-SE').format(Number(price)/100);
+  await expect(page.getByLabel('Välj lagerbil').locator('option:checked')).toContainText(current);
+  await expect(page.getByText('Aktuellt lagerpris',{exact:false})).toContainText(current);
+  await expect(page.getByText('Sparat annonspris',{exact:false})).toContainText('289 000,00 kr');
+  if(direction){
+   await expect(page.getByText('Priset '+direction,{exact:false})).toContainText('40 000,00 kr');
+   await expect(save).toBeDisabled();
+   await expect(page.getByRole('button',{name:'Granska annonsversion'})).toBeDisabled();
+   await page.getByLabel('Använd det nya lagerpriset').check();
+  } else await expect(page.getByLabel('Använd det nya lagerpriset')).toHaveCount(0);
+  await save.click();
+  await expect(page.getByText(/Annonsutkastet har sparats/)).toBeVisible();
+  assert.equal(await page.evaluate(()=>window.fixture.saveCalls[0].expectedStockPriceOre),price);
+ } finally{await page.close()}
+});
+
+test('manual channel follow-up distinguishes requested and verified removal',async()=>{
+ const page=await setup({removals:{items:[{id:id(11),registration:'ABC123',channel:'blocket',revision:'a'.repeat(64),status:'sold'}],hasMore:false}});
+ try{
+  await page.getByLabel('Referens för begäran').fill('Ärende 123');
+  await page.getByRole('button',{name:'Registrera gjord begäran'}).click();
+  await expect(page.getByText(/Väntar på bekräftelse från kanalen/)).toBeVisible();
+  await page.getByLabel('Referens till kanalens bekräftelse').fill('Kvitto 321');
+  await page.getByRole('button',{name:/Jag har verifierat/}).click();
+  await expect(page.getByText(/Borttagande manuellt verifierat/)).toBeVisible();
+  await expect(page.getByText(/Kvitto 321/)).toBeVisible();
+ }finally{await page.close()}
+});
+
+for(const saved of [false,true])test('manual refresh keeps unsaved fields and chosen images on mobile '+saved,async()=>{
+ const page=await setup({listings:saved?[listing('draft',[])]:[],photos:[photo()]});
+ try{
+  await page.setViewportSize({width:390,height:844});await chooseStock(page);
+  await page.getByLabel('Annonstitel').fill('Ny rubrik');
+  await page.getByLabel('Annonsbeskrivning').fill('Utkast på telefon');
+  await page.getByLabel(/Bild 1 · JPEG/).check();
+  await page.getByRole('button',{name:'Uppdatera annonskonto'}).click();
+  await expect(page.getByLabel('Annonstitel')).toBeEnabled();
+  await expect(page.getByLabel('Annonstitel')).toHaveValue('Ny rubrik');
+  await expect(page.getByLabel('Annonsbeskrivning')).toHaveValue('Utkast på telefon');
+  await expect(page.getByLabel(/Bild 1 · JPEG/)).toBeChecked();
+  assert.equal(await page.evaluate(()=>window.fixture.saveCalls.length+window.fixture.createCalls.length+window.fixture.sendCalls.length),0);
+ }finally{await page.close()}
+});
+
+test('gallery refresh distinguishes a missing photo from an unverified list and can remove only stale choices',async()=>{
+ const page=await setup({photos:[photo(),photo(6)]});
+ try{
+  await chooseStock(page);
+  await page.getByLabel(/Bild 1 · JPEG/).check();await page.getByLabel(/Bild 2 · JPEG/).check();
+  await page.evaluate(()=>window.fixture.photoError=true);
+  const refresh=page.getByRole('button',{name:'Uppdatera annonskonto'});
+  await refresh.click();
+  await expect(page.getByText('Bildlistan är tillfälligt otillgänglig.')).toBeVisible();
+  await expect(page.getByText(/2 bilder valda/)).toBeVisible();
+  const remove=page.getByRole('button',{name:'Ta bort saknade bildval'});
+  await expect(remove).toHaveCount(0);
+  await page.evaluate(()=>{window.fixture.photoError=false;window.fixture.photos.shift()});
+  await refresh.click();await expect(remove).toBeVisible();
+  const save=page.getByRole('button',{name:'Skapa annonsutkast'});await expect(save).toBeDisabled();
+  await remove.click();await save.click();
+  await expect(page.getByText(/Annonsutkastet har sparats/)).toBeVisible();
+  assert.deepEqual(await page.evaluate(()=>window.fixture.createCalls[0].photoIds),[id(6)]);
+ }finally{await page.close()}
 });

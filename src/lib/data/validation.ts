@@ -1,3 +1,4 @@
+import {normalizeKronor} from './kronor.mjs';
 export function textField(form: FormData,key:string,max=160) {
  const value=form.get(key); if(value===null)return '';
  if(typeof value!=='string')throw new Error('Uppgiften måste anges som text.');
@@ -12,8 +13,8 @@ export function uuidField(form:FormData,key:string) {
  const value=requiredField(form,key);if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) throw new Error('Välj en giltig post.');return value;
 }
 export function moneyField(form:FormData,key:string,allowZero=false) {
- const value=requiredField(form,key).replace(/\s/g,'').replace(',','.');
- if(!/^\d{1,10}(?:\.\d{1,2})?$/.test(value)) throw new Error('Ange ett belopp med högst två decimaler.');
+ const value=normalizeKronor(requiredField(form,key));
+ if(value===null||!/^\d{1,10}(?:\.\d{1,2})?$/.test(value)) throw new Error('Ange ett belopp med högst två decimaler.');
  const [whole,fraction='']=value.split('.');const ore=Number(whole)*100+Number(fraction.padEnd(2,'0'));
  if(!Number.isSafeInteger(ore)||(!allowZero&&ore<=0)) throw new Error('Beloppet måste vara större än noll.');return ore;
 }

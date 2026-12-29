@@ -52,12 +52,15 @@ test('dashboard fetches open statuses directly and returns the latest four acros
   const { module, calls, contexts } = await actions({ response(args) {
     const items=args.p_status==='draft'?[1,3,5]:[2,4,6];
     return { ...page(args), rows:items.map(n=>({...deal(),id:uuid(n+100),status:args.p_status,
+      contractProgress:n===2?{status:'pending',source:'native',companySigned:true,customerSigned:false,signedAt:null,invitationStatus:'active'}:undefined,
       created_at:`2026-10-15T08:30:0${n}.123456+00:00`,reservationId:args.p_status==='reserved'?uuid(n+600):null})),
       totalCount:610,filteredCount:3,counts:{all:609,draft:3,reserved:3,cancelled:3,completed:600,archived:1}};
   }});
   const result=await module.loadDashboardDeals(COMPANY);
   assert.deepEqual(result.rows.map(row=>row.id),[106,105,104,103].map(uuid));
   assert.equal(result.rows[0].reservationId,uuid(606));
+  assert.ok(result.rows.every(row=>!row.contractProgress));
+  assert.equal(result.needsRefresh,true,'fifth deal awaits signature');
   assert.equal(result.activeDealCount,'6');
   assert.equal(result.reservedDealCount,'3');
   assert.deepEqual(calls.map(([,args])=>args.p_status),['draft','reserved']);

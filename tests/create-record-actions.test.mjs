@@ -60,3 +60,12 @@ test('an account, membership or role revoked during committed RPC I/O cannot rel
   const h=await setup({afterRpc});const result=await h.actions.createCustomerRequestAction(customer);assert.equal(result.ok,false);assert.equal(result.code,'access_denied');assert.equal('receipt'in result,false);assert.deepEqual(h.invalidations,[]);
  }
 });
+test('a concurrent finance cancellation identifies the exact invalidated selection for a new review',async()=>{
+ const h=await setup({error:{code:'P1014',message:'Finance deal cancelled'}});
+ const result=await h.actions.createFinanceIntakeRequestAction({...finance,dealId:record});
+ assert.equal(result.ok,false);
+ assert.equal(result.code,'invalid_input');
+ assert.equal(result.invalidatedDealId,record);
+ assert.match(result.message,/Affären är avbruten/);
+ assert.equal(h.calls.filter(c=>c.name==='create_finance_intake_request').length,1);
+});

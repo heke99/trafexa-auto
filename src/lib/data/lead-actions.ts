@@ -41,22 +41,29 @@ export async function listCustomerLeadsAction(expectedCompany: string, before?: 
 
 /** The RPC derives the actor from auth.uid() and creates the contact and lead atomically. */
 export async function createCustomerLeadAction(form: FormData): Promise<LeadMutationResult> {
-  let expectedCompany: string, submission: string, name: string, email: string, phone: string, subject: string;
+  let expectedCompany: string, submission: string, name='', email='', phone='', subject: string, existing: string, actor: string;
   try {
     expectedCompany = uuidField(form, 'company_id'); submission = uuidField(form, 'submission_id');
-    name = requiredField(form, 'name', 2, 160); email = textField(form, 'email', 254).toLowerCase();
-    phone = textField(form, 'phone', 60); subject = requiredField(form, 'subject', 1, 2000);
-    if (/[\u0000-\u001f\u007f]/.test(name)) throw new Error('Ange namnet utan kontrolltecken.');
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Ange en giltig e-postadress.');
-    if (phone && (!/^[+0-9() .-]+$/.test(phone) || phone.replace(/[^0-9]/g, '').length < 3)) throw new Error('Ange ett giltigt telefonnummer.');
-    if (!email && !phone) throw new Error('Ange e-post eller telefon så att kunden kan kontaktas.');
+    existing = form.has('existing_customer_id') ? uuidField(form,'existing_customer_id') : '';
+    actor = form.has('expected_user_id') ? uuidField(form,'expected_user_id') : '';
+    subject = requiredField(form, 'subject', 1, 2000);
+    if (!existing) {
+      name = requiredField(form, 'name', 2, 160); email = textField(form, 'email', 254).toLowerCase();
+      phone = textField(form, 'phone', 60);
+      if (/[\u0000-\u001f\u007f]/.test(name)) throw new Error('Ange namnet utan kontrolltecken.');
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Ange en giltig e-postadress.');
+      if (phone && (!/^[+0-9() .-]+$/.test(phone) || phone.replace(/[^0-9]/g, '').length < 3)) throw new Error('Ange ett giltigt telefonnummer.');
+      if (!email && !phone) throw new Error('Ange e-post eller telefon så att kunden kan kontaktas.');
+    }
     if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(subject)) throw new Error('Anteckningen innehåller ogiltiga kontrolltecken.');
   } catch (error) { return { ok: false, uncertain:false,message: error instanceof Error ? error.message : 'Kontrollera kundens uppgifter.' }; }
   try {
-    const { db, company, role } = await getActiveCompanyContext();
-    if (company.toLowerCase() !== expectedCompany.toLowerCase()) return { ok: false, uncertain:false,message: companyChanged };
+    const { db, company, role, user } = await getActiveCompanyContext();
+    if ((actor && actor!==user) || company.toLowerCase() !== expectedCompany.toLowerCase()) return { ok: false, uncertain:false,message: companyChanged };
     if (!['owner', 'admin', 'sales'].includes(role)) return { ok: false, uncertain:false,message: 'Din roll har läsbehörighet till kundförfrågningar.' };
-    const { data, error } = await db.rpc('create_customer_lead', { company, submission, contact_name: name, contact_email: email, contact_phone: phone, lead_subject: subject });
+    const { data, error } = existing
+      ? await db.rpc('create_existing_customer_lead',{company,submission,customer:existing,lead_subject:subject})
+      : await db.rpc('create_customer_lead', { company, submission, contact_name: name, contact_email: email, contact_phone: phone, lead_subject: subject });
     if (error) {
       const message = error.code === '42501' ? 'Du har inte längre behörighet att skapa kundförfrågningar.'
         : error.code === '22023' ? 'Kontrollera uppgifterna. Om underlaget har ändrats behöver du starta en ny förfrågan.'
@@ -66,7 +73,7 @@ export async function createCustomerLeadAction(form: FormData): Promise<LeadMuta
     }
     if (typeof data !== 'string' || !uuid.test(data)) return { ok: false, uncertain:true,message: 'Sparandet kunde inte bekräftas. Försök igen med samma uppgifter inom sju dagar.' };
     revalidatePath('/customers'); revalidatePath('/dashboard');
-    return { ok: true, message: 'Kundförfrågan och kontakten har sparats.', leadId: data };
+    return { ok: true, message: existing?'Kundförfrågan har sparats på det befintliga kundkortet.':'Kundförfrågan och kontakten har sparats.', leadId: data };
   } catch { return { ok: false, uncertain:true,message: 'Sparandet kunde inte bekräftas. Kontrollera din inloggning och försök igen med samma uppgifter inom sju dagar.' }; }
 }
 
@@ -87,4 +94,27 @@ export async function updateLeadStatusAction(form: FormData): Promise<LeadMutati
     revalidatePath('/customers');
     return { ok: true, message: 'Statusen har sparats.', leadId: lead };
   } catch { return { ok: false, message: 'Statusen kunde inte bekräftas. Uppdatera listan innan du försöker igen.' }; }
+}
+
+export async function getLeadReceiptAction(companyId:string,userId:string,submission:string):Promise<LeadMutationResult> {
+  try {
+    if (![companyId,userId,submission].every(value=>typeof value==='string'&&uuid.test(value))) throw Error('Invalid attempt');
+    const {db,company,user,role} = await getActiveCompanyContext();
+    if (company!==companyId||user!==userId||!['owner','admin','sales'].includes(role)) throw Error('Invalid scope');
+    const {data,error} = await db.rpc('get_lead_receipt',{company,submission});
+    if (error) throw error;
+    if (!data) return {ok:false,message:'Inget sparat kvitto hittades. Försök igen med samma uppgifter inom sju dagar.'};
+    if (!uuid.test(data)) throw Error('Invalid receipt');
+    return {ok:true,leadId:data,message:'Den tidigare förfrågan är redan sparad.'};
+  } catch {return {ok:false,message:'Kvittot kunde inte kontrolleras. Kontrollera din inloggning och försök igen.'};}
+}
+
+export async function findLeadCustomersAction(companyId:string,userId:string,query:string,cursor?:string) {
+  try {
+    const {searchDealOptions} = await import('./register-actions');
+    const result = await searchDealOptions({kind:'customers',expectedCompanyId:companyId,query,cursor});
+    if (!result.ok || result.page.kind!=='customers'||result.page.companyId!==companyId||result.page.actorId!==userId||
+      !['owner','admin','sales'].includes(result.page.role)) throw Error('Invalid scope');
+    return {ok:true as const, customers:result.page.rows.map(({id,name,email,phone})=>({id,name,email,phone})),cursor:result.page.nextCursor};
+  } catch {return {ok:false as const,message:'Kunderna kunde inte hämtas. Kontrollera företag och inloggning.'};}
 }

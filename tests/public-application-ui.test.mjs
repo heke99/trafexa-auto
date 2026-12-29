@@ -44,3 +44,31 @@ for(const width of [320,1440])test(`invalid org number makes no request, then co
   await page.getByRole('button',{name:'Skicka ansökan',exact:true}).click();await expect(page.getByRole('heading',{name:'Tack. Vi hörs snart.'})).toBeVisible();assert.equal(posts.length,1);assert.equal(posts[0].organisationNumber,'5568554884');assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  }finally{await page.close();}
 });
+
+test('lost application receipt survives reload without storing the application text',async()=>{
+ const {page,posts}=await setup();
+ try {
+  await page.route('**/api/demo-requests',route=>{posts.push(route.request().postDataJSON());return route.abort();},{times:1});
+  await page.getByLabel('Organisationsnummer',{exact:true}).fill('5568554884');
+  await page.getByRole('button',{name:'Skicka ansökan'}).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  const storage=await page.evaluate(()=>JSON.stringify(sessionStorage));
+  assert.ok(storage.includes(posts[0].requestId));assert.doesNotMatch(storage,/Fiktiv|556855|isolated/);
+  await page.reload();
+  await page.setContent('<div id="root"></div>');await page.addScriptTag({path:bundle});
+  await expect(page.getByText(/tidigare försök saknar/)).toBeVisible();
+  async function fillAndSend(){
+   for (const name of ['name','company','organisationNumber','email','phone','message']) await page.locator('[name='+name+']').fill(posts[0][name]);
+   await page.getByRole('checkbox',{name:'Trafexa-systemet'}).check();
+   await page.locator('[name=privacyAcknowledged]').check();
+   await page.getByRole('button',{name:'Skicka ansökan'}).click();
+   await expect(page.getByRole('heading',{name:'Tack. Vi hörs snart.'})).toBeVisible();
+  }
+  await fillAndSend();
+  assert.deepEqual(posts[1],posts[0]);
+  assert.equal(await page.evaluate(()=>sessionStorage.length),0);
+  await page.getByRole('button',{name:'Skicka en till ansökan'}).click();
+  await fillAndSend();
+  assert.notEqual(posts[2].requestId,posts[0].requestId);
+ } finally {await page.close();}
+});

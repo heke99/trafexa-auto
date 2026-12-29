@@ -1,13 +1,17 @@
 import {writeFile,chmod} from 'node:fs/promises';
 import {randomBytes} from 'node:crypto';
 import {createClient} from '@supabase/supabase-js';
+import {createLocalFixture} from './local-auth-fixture.mjs';
 import {localState,localSql} from './local-state.mjs';
 const {url,publishable,secret}=localState();
 const email='starter-admin@example.invalid',password='Local-Trafexa-Fixture-Only-2026!';
 const service=createClient(url,secret,{auth:{persistSession:false,autoRefreshToken:false}});
 const listed=await service.auth.admin.listUsers({perPage:1000});if(listed.error)throw Error('Local Auth user catalog is unavailable');
 let user=listed.data.users.find(u=>u.email===email);
-if(!user){const created=await service.auth.admin.createUser({email,password,email_confirm:true});if(created.error)throw Error('Synthetic local Auth bootstrap failed');user=created.data.user;}
+if(!user){const id=createLocalFixture(email,password);
+ const created=await service.auth.admin.getUserById(id);
+ if(created.error||created.data.user?.id!==id||created.data.user.email!==email)throw Error('Synthetic local Auth bootstrap failed');
+ user=created.data.user;}
 if(!user?.id||!/^[a-f0-9-]{36}$/i.test(user.id)||!user.email_confirmed_at)throw Error('Synthetic local user was not verified');
 localSql(`begin;insert into private.account_approvals(user_id,status,updated_by)values('${user.id}','approved','${user.id}')on conflict(user_id)do nothing;insert into private.platform_admin_bootstrap_reservations(email,approval_reference)values('${email}','Local starter fixture only')on conflict(email)do nothing;commit;`);
 const actor=createClient(url,publishable,{auth:{persistSession:false,autoRefreshToken:false}});

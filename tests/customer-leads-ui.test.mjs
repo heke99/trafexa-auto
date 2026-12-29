@@ -13,7 +13,7 @@ const success=(companyId=COMPANY,leads=[lead],nextBefore=undefined)=>({ok:true,c
 let browser,directory,bundle,styles;const errors=[],posts=[];
 before(async()=>{directory=await mkdtemp(resolve(tmpdir(),'trafexa-leads-ui-'));bundle=resolve(directory,'fixture.js');styles=await readFile(resolve(repo,'src/app/globals.css'),'utf8');const compiler=webpack({mode:'development',target:'web',devtool:false,context:repo,entry:resolve(helpers,'entry.js'),output:{path:directory,filename:'fixture.js'},resolve:{extensions:['.tsx','.ts','.js'],alias:{'@/lib/data/lead-actions':resolve(helpers,'actions.js')}},module:{rules:[{test:/\.tsx?$/,use:resolve(repo,'tests/helpers/contract-ui/swc-loader.cjs')}]}});await new Promise((done,reject)=>compiler.run((error,stats)=>compiler.close(()=>error||stats.hasErrors()?reject(error??Error(stats.toString({all:false,errors:true}))):done())));browser=await chromium.launch({executablePath:await Chromium.executablePath(),args:Chromium.args.filter(arg=>arg!=='--single-process'),headless:true});});
 after(async()=>{await browser?.close();if(directory)await rm(directory,{recursive:true,force:true});assert.deepEqual(errors,[]);assert.deepEqual(posts,[]);});
-async function setup({responses=[],defaultRead=success(),canEdit=true,width=390}={}){const p=await browser.newPage({viewport:{width,height:1000}});p.setDefaultTimeout(7000);p.on('pageerror',e=>errors.push(String(e)));p.on('request',r=>{if(r.method()==='POST')posts.push(r.url());});await p.route('**/*',r=>r.abort());await p.setContent(`<style>${styles}</style><main style="padding:18px"><div id="root"></div></main>`);await p.evaluate(({responses,defaultRead})=>{let n=0;Object.defineProperty(crypto,'randomUUID',{configurable:true,value:()=>`20000000-0000-4000-8000-${String(++n).padStart(12,'0')}`});window.fixture={responses,defaultRead,reads:[],creates:[],updates:[],pending:[],createResponses:[]};},{responses,defaultRead});await p.addScriptTag({path:bundle});await p.evaluate(props=>window.mountLeads(props),{companyId:COMPANY,canEdit});return p;}
+async function setup({responses=[],defaultRead=success(),canEdit=true,width=390}={}){const p=await browser.newPage({viewport:{width,height:1000}});p.setDefaultTimeout(7000);p.on('pageerror',e=>errors.push(String(e)));p.on('request',r=>{if(r.method()==='POST')posts.push(r.url());});await p.route('**/*',r=>r.abort());await p.setContent(`<style>${styles}</style><main style="padding:18px"><div id="root"></div></main>`);await p.evaluate(({responses,defaultRead})=>{let n=0;Object.defineProperty(crypto,'randomUUID',{configurable:true,value:()=>`20000000-0000-4000-8000-${String(++n).padStart(12,'0')}`});window.fixture={responses,defaultRead,reads:[],creates:[],updates:[],pending:[],createResponses:[]};},{responses,defaultRead});await p.addScriptTag({path:bundle});await p.evaluate(props=>window.mountLeads(props),{companyId:COMPANY,userId:NEXT,canEdit});return p;}
 async function open(p){await p.getByText('Kundförfrågningar',{exact:true}).click();}
 const refresh=p=>p.getByRole('button',{name:'Uppdatera listan',exact:true});
 const create=p=>p.getByRole('button',{name:'Spara kundförfrågan',exact:true});
@@ -29,5 +29,22 @@ test('320px pagination stays inside the card and is reachable by keyboard withou
 test('unknown lead creation freezes the original fields and exact request, while a known rejected request can be corrected',async()=>{
  const p=await setup();try{await open(p);await fill(p);await p.evaluate(()=>window.fixture.createResponses.push({throw:true}));await create(p).click();await expect(p.getByRole('alert')).toContainText('kunde inte bekräftas');await expect(p.getByLabel('Namn',{exact:true})).toBeDisabled();await expect(p.getByLabel('E-post',{exact:true})).toBeDisabled();await expect(p.getByRole('textbox',{name:'Ärende / anteckning',exact:true})).toBeDisabled();await create(p).click();const calls=await p.evaluate(()=>window.fixture.creates);assert.deepEqual(calls[0],calls[1]);
   await fill(p);await p.evaluate(()=>window.fixture.createResponses.push({ok:false,uncertain:false,message:'Kontrollera namnet'}));await create(p).click();await expect(p.getByLabel('Namn',{exact:true})).toBeEnabled();await p.getByLabel('Namn',{exact:true}).fill('Rättad Exempelkund');await create(p).click();const final=await p.evaluate(()=>window.fixture.creates);assert.notEqual(final[2].submission_id,final[3].submission_id);
+ }finally{await p.close();}
+});
+
+test('intentional new inquiry selects an existing customer without resubmitting contact fields',async()=>{
+ const p=await setup();
+ try{
+  await open(p);
+  await p.getByRole('combobox',{name:'Kundkort',exact:true}).selectOption('existing');
+  await p.getByRole('button',{name:'Hämta kunder'}).click();
+  await p.getByRole('combobox',{name:'Befintlig kund',exact:true}).selectOption(lead.customer.id);
+  await p.getByLabel('Ärende / anteckning').fill('Ny förfrågan på samma kund');
+  await create(p).click();
+  await expect(p.getByText('Kundförfrågan sparad.',{exact:true})).toBeVisible();
+  const [submitted]=await p.evaluate(()=>window.fixture.creates);
+  assert.equal(submitted.existing_customer_id,lead.customer.id);
+  assert.equal(submitted.expected_user_id,NEXT);
+  assert.equal(submitted.name,undefined);assert.equal(submitted.phone,undefined);
  }finally{await p.close();}
 });

@@ -8,7 +8,7 @@ export type UploadedPdfSource = {
  delivery:'queued'|'processing'|'sent'|'rejected'|'unknown'|null;
  archive:{pdfPath:string;pdfSha256:string;evidencePath:string;evidenceSha256:string}|null;
 };
-export type UploadedPdfPage = {companyId:string;dealId:string;actorId:string;recipientName:string;recipientEmail:string;documents:UploadedPdfSource[]};
+export type UploadedPdfPage = {hasMore:boolean;pendingOnly:boolean;beforeId:string|null;companyId:string;dealId:string;actorId:string;recipientName:string;recipientEmail:string;documents:UploadedPdfSource[]};
 export type UploadedPdfResult<T> = {ok:true}&T|{ok:false;code:'invalid_input'|'access_denied'|'conflict'|'unavailable';message:string};
 
 export function uploadedPdfLinkStatus(source:Pick<UploadedPdfSource,'linkRevoked'|'expiresAt'>,now=Date.now()) {

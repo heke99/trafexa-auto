@@ -21,7 +21,7 @@ function ScopedCustomerForm({snapshot,companyId,demo=false,onBusyChange,onComple
  if(request.denied)return <p role="alert">{request.state.message}</p>;
  return <form method="post" className="workspace-form" aria-label="Lägg till kund" onSubmit={event=>{event.preventDefault();if(disabled)return;void request.submit({companyId,name:normalizeCreateText(fields.name),kind:fields.kind,email:normalizeCreateText(fields.email).toLowerCase(),phone:normalizeCreateText(fields.phone),address:normalizeCreateText(fields.address),notes:normalizeCreateText(fields.notes)});}}>
   <input type="hidden" name="expected_company_id" value={companyId}/>
-  {request.state.message?<p role={request.state.status==='success'?'status':'alert'}>{request.state.message}</p>:null}
+  {request.state.message?<p data-saved={request.state.status==='success'} role={request.state.status==='success'?'status':'alert'}>{request.state.message}</p>:null}
   {request.state.status==='unknown'?<button type="button" className="button button-outline" onClick={request.retry}>Kontrollera samma begäran</button>:null}
   {demo?<p className="form-privacy">Demonstration i läsläge. Ingen kund registreras.</p>:null}
   <label>Namn / företagsnamn<input name="name" value={fields.name} onChange={e=>change('name',e.target.value)} disabled={disabled} required minLength={2} autoFocus maxLength={160} autoComplete="name"/></label>

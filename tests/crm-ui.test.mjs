@@ -150,3 +150,23 @@ test('another customer receipt cannot announce success or release parent mutatio
   await expect(page.getByLabel('Sammanfattning',{exact:true})).toBeDisabled();
  }finally{await page.close();}
 });
+
+for(const followups of [false,true])test('CRM page failure avoids false empty state and keeps exact cursor on retry '+followups,async()=>{
+ const page=await setup({cursor:'saved-position',readResponses:[{throw:true},{throw:true}]},{followups});
+ try{
+   await expect(page.getByRole('alert')).toBeVisible();
+   await expect(page.getByText(/Inga (kontakter|uppföljningar) att visa/)).toHaveCount(0);
+   await page.getByRole('button',{name:followups?'Uppdatera uppföljningar':'Uppdatera kontaktloggen'}).click();
+   await expect(page.getByText(contact.summary,{exact:true})).toBeVisible();
+   await page.evaluate(()=>window.fixture.readResponses.push({ok:false,code:'unavailable',message:'Tillfälligt fel'}));
+   const next=page.getByRole('button',{name:followups?'Visa fler uppföljningar':'Visa äldre kontakter'});
+   await next.click();
+   await expect(page.getByRole('alert')).toHaveText('Tillfälligt fel');
+   await expect(page.getByText(contact.summary,{exact:true})).toBeVisible();
+   await page.evaluate(c=>window.fixture.contacts.push(c),{...contact,id:id(50),summary:'Äldre kontakt'});
+   await next.click();
+   await expect(page.getByText('Äldre kontakt',{exact:true})).toHaveCount(1);
+   await expect(page.getByText(contact.summary,{exact:true})).toHaveCount(1);
+   assert.deepEqual(await page.evaluate(()=>window.fixture.reads.slice(-2).map(r=>r.pageKey)),['saved-position','saved-position']);
+ }finally{await page.close();}
+});

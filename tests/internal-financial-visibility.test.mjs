@@ -29,7 +29,7 @@ async function fixture(overrides = {}) {
     async rpc(name, args) {
       state.calls.push({ name, args });
       if (name === 'get_account_access') return { data: { userId: state.user.id, email: state.user.email, emailVerified: true, status: state.approval, version: 1, isPlatformAdmin: false }, error: null };
-      if (name === 'get_workspace_inventory') {
+      if (name === 'get_dashboard_inventory' || name === 'get_workspace_inventory') {
         const financial = ['owner', 'admin', 'finance'].includes(state.role);
         let data = { companyId: COMPANY, actorId: ACTOR, role: state.role, rows: [{ ...structuredClone(row), purchase_price_ore: financial ? PURCHASE : null }] };
         if (state.inventoryPatch) data = state.inventoryPatch(data);
@@ -78,7 +78,7 @@ test('SSR financial projection uses exact null for sales/viewer and full values 
     assert.equal(snapshot.dashboardTotals.customerCount, '12');
     assert.deepEqual(snapshot.vehicle_costs, []);
     if (!visible) { assert.equal(JSON.stringify(snapshot).includes(String(PURCHASE)), false); assert.equal(JSON.stringify(snapshot).includes(PURCHASE_TOTAL), false); }
-    assert.equal(h.state.calls.filter(call => call.name === 'get_workspace_inventory').length, 1);
+    assert.equal(h.state.calls.filter(call => call.name === 'get_dashboard_inventory').length, 1);
   }
 });
 

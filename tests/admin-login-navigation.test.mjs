@@ -50,3 +50,23 @@ test('successful Auth callback chooses admin only for default dashboard, preserv
   const result=await callback({nextUrl:new URL('https://app.trafexa.com/auth/callback?'+new URLSearchParams({code:'test-code',...(next?{next}:{})}))});assert.equal(new URL(result.url).pathname,expected);
  }
 });
+
+test('customer contract login lists and references retain their destination through recovery',async()=>{
+ const h=await harness({user:null,admin:false});
+ const login=h.loader.load('src/app/login/page.tsx').default;
+ for(const next of ['/my-contracts','/my-contracts?contract='+id,'/my-offers','/dashboard']){
+   const view=await login({searchParams:Promise.resolve({next})});
+   assert.match(view.props.subtitle,next.startsWith('/my-contracts')?/ditt avtal/:next==='/my-offers'?/din offert/:/företags lager/);
+   const fields=[];
+   function visit(node){
+    if(Array.isArray(node))node.forEach(visit);
+    else if(node?.props){fields.push(node.props);visit(node.props.children);}
+   }
+   visit(view);
+   assert.equal(fields.find(field=>field.name==='next').value,next);
+   const recovery=fields.find(field=>field.href?.startsWith('/forgot-password'));
+   assert.equal(new URL(recovery.href,'https://fixture.invalid').searchParams.get('next'),next);
+   const approved=await harness({admin:false});
+   assert.equal(await approved.loader.load('@/lib/auth/landing').getAuthenticatedLandingPath(next),next);
+ }
+});

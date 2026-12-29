@@ -2,7 +2,7 @@ function take(queue) { const item = queue.shift(); if (item?.throw) throw new Er
 const scope = () => ({ companyId: window.fixture.companyId, actorUserId: window.fixture.userId, actorRole: window.fixture.role });
 export async function listAdvertisingWorkspaceAction(input) {
   window.fixture.listCalls.push({ ...input });
-  return take(window.fixture.listResponses) ?? { ok: true, ...scope(), listings: window.fixture.listings, jobs: window.fixture.jobs, channels: window.fixture.channels, nextPageKey: null, nextJobsPageKey: null };
+  return take(window.fixture.listResponses) ?? { ok: true, ...scope(), removals: window.fixture.removals, listings: window.fixture.listings, jobs: window.fixture.jobs, channels: window.fixture.channels, nextPageKey: null, nextJobsPageKey: null };
 }
 export async function listAdvertisingStockAction(input) {
   window.fixture.stockCalls.push({ ...input });
@@ -10,7 +10,7 @@ export async function listAdvertisingStockAction(input) {
 }
 export async function getStockAdvertisingAction(input) {
   window.fixture.detailCalls.push({ ...input });
-  return take(window.fixture.detailResponses) ?? { ok: true, ...scope(), listing: window.fixture.listings.find(item => item.stockId === input.stockItemId) ?? null, jobs: window.fixture.jobs, channels: window.fixture.channels };
+  return take(window.fixture.detailResponses) ?? { ok: true, ...scope(), stockPriceOre: window.fixture.stock.find(item=>item.id===input.stockItemId)?.priceGrossOre, listing: window.fixture.listings.find(item => item.stockId === input.stockItemId) ?? null, jobs: window.fixture.jobs, channels: window.fixture.channels };
 }
 function draft(input, existing = null) {
   const stock = window.fixture.stock.find(item => item.id === input.stockItemId);
@@ -72,4 +72,12 @@ export async function bindAdvertisingListingProgramAction(input) {
   if (response) return response;
   window.fixture.selectedProgramStoreId=input.storeId;
   return {ok:true,...scope(),storeId:input.storeId,listingId:input.listingId,requestId:input.requestId};
+}
+
+export async function advertisingRemovalsAction(input) {
+  const removals=structuredClone(window.fixture.removals);
+  const task=removals.items.find(item=>item.id===input.jobId);
+  Object.assign(task,{status:input.action,reference:input.reference,recordedAt:'2026-10-13T18:00:00Z'});
+  window.fixture.removals=removals;
+  return {ok:true,...scope(),removals};
 }

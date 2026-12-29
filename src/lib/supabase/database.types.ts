@@ -7,11 +7,6 @@ export type Json =
   | Json[]
 
 export type GeneratedDatabase = {
-  // Allows to automatically instantiate createClient with right options
-  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
-  __InternalSupabase: {
-    PostgrestVersion: "14.18"
-  }
   public: {
     Tables: {
       activities: {
@@ -47,18 +42,21 @@ export type GeneratedDatabase = {
           {
             foreignKeyName: "activities_company_id_customer_id_fkey"
             columns: ["company_id", "customer_id"]
+            isOneToOne: false
             referencedRelation: "customers"
             referencedColumns: ["company_id", "id"]
           },
           {
             foreignKeyName: "activities_company_id_deal_id_fkey"
             columns: ["company_id", "deal_id"]
+            isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["company_id", "id"]
           },
           {
             foreignKeyName: "activities_company_id_fkey"
             columns: ["company_id"]
+            isOneToOne: false
             referencedRelation: "companies"
             referencedColumns: ["id"]
           },
@@ -97,6 +95,7 @@ export type GeneratedDatabase = {
           {
             foreignKeyName: "audit_events_company_id_fkey"
             columns: ["company_id"]
+            isOneToOne: false
             referencedRelation: "companies"
             referencedColumns: ["id"]
           },
@@ -175,6 +174,7 @@ export type GeneratedDatabase = {
           {
             foreignKeyName: "customers_company_id_fkey"
             columns: ["company_id"]
+            isOneToOne: false
             referencedRelation: "companies"
             referencedColumns: ["id"]
           },
@@ -216,12 +216,14 @@ export type GeneratedDatabase = {
           {
             foreignKeyName: "dealer_approvals_company_id_fkey"
             columns: ["company_id"]
+            isOneToOne: false
             referencedRelation: "companies"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "dealer_approvals_partner_id_fkey"
             columns: ["partner_id"]
+            isOneToOne: false
             referencedRelation: "finance_partners"
             referencedColumns: ["id"]
           },
@@ -263,18 +265,21 @@ export type GeneratedDatabase = {
           {
             foreignKeyName: "deals_company_id_customer_id_fkey"
             columns: ["company_id", "customer_id"]
+            isOneToOne: false
             referencedRelation: "customers"
             referencedColumns: ["company_id", "id"]
           },
           {
             foreignKeyName: "deals_company_id_fkey"
             columns: ["company_id"]
+            isOneToOne: false
             referencedRelation: "companies"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "deals_company_id_stock_item_id_fkey"
             columns: ["company_id", "stock_item_id"]
+            isOneToOne: false
             referencedRelation: "stock_items"
             referencedColumns: ["company_id", "id"]
           },
@@ -313,12 +318,14 @@ export type GeneratedDatabase = {
           {
             foreignKeyName: "documents_company_id_deal_id_fkey"
             columns: ["company_id", "deal_id"]
+            isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["company_id", "id"]
           },
           {
             foreignKeyName: "documents_company_id_fkey"
             columns: ["company_id"]
+            isOneToOne: false
             referencedRelation: "companies"
             referencedColumns: ["id"]
           },
@@ -372,18 +379,21 @@ export type GeneratedDatabase = {
           {
             foreignKeyName: "finance_applications_company_id_deal_id_fkey"
             columns: ["company_id", "deal_id"]
+            isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["company_id", "id"]
           },
           {
             foreignKeyName: "finance_applications_company_id_fkey"
             columns: ["company_id"]
+            isOneToOne: false
             referencedRelation: "companies"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "finance_applications_partner_id_fkey"
             columns: ["partner_id"]
+            isOneToOne: false
             referencedRelation: "finance_partners"
             referencedColumns: ["id"]
           },
@@ -441,12 +451,14 @@ export type GeneratedDatabase = {
           {
             foreignKeyName: "leads_company_id_customer_id_fkey"
             columns: ["company_id", "customer_id"]
+            isOneToOne: false
             referencedRelation: "customers"
             referencedColumns: ["company_id", "id"]
           },
           {
             foreignKeyName: "leads_company_id_fkey"
             columns: ["company_id"]
+            isOneToOne: false
             referencedRelation: "companies"
             referencedColumns: ["id"]
           },
@@ -485,6 +497,7 @@ export type GeneratedDatabase = {
           {
             foreignKeyName: "memberships_company_id_fkey"
             columns: ["company_id"]
+            isOneToOne: false
             referencedRelation: "companies"
             referencedColumns: ["id"]
           },
@@ -544,24 +557,28 @@ export type GeneratedDatabase = {
           {
             foreignKeyName: "offer_document_archives_company_id_deal_id_fkey"
             columns: ["company_id", "deal_id"]
+            isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["company_id", "id"]
           },
           {
             foreignKeyName: "offer_document_archives_company_id_document_id_fkey"
             columns: ["company_id", "document_id"]
+            isOneToOne: false
             referencedRelation: "documents"
             referencedColumns: ["company_id", "id"]
           },
           {
             foreignKeyName: "offer_document_archives_company_id_fkey"
             columns: ["company_id"]
+            isOneToOne: false
             referencedRelation: "companies"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "offer_document_archives_company_id_offer_id_fkey"
             columns: ["company_id", "offer_id"]
+            isOneToOne: true
             referencedRelation: "offers"
             referencedColumns: ["company_id", "id"]
           },
@@ -597,12 +614,14 @@ export type GeneratedDatabase = {
           {
             foreignKeyName: "offers_company_id_deal_id_fkey"
             columns: ["company_id", "deal_id"]
+            isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["company_id", "id"]
           },
           {
             foreignKeyName: "offers_company_id_fkey"
             columns: ["company_id"]
+            isOneToOne: false
             referencedRelation: "companies"
             referencedColumns: ["id"]
           },
@@ -644,18 +663,21 @@ export type GeneratedDatabase = {
           {
             foreignKeyName: "reservations_company_id_deal_id_fkey"
             columns: ["company_id", "deal_id"]
+            isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["company_id", "id"]
           },
           {
             foreignKeyName: "reservations_company_id_fkey"
             columns: ["company_id"]
+            isOneToOne: false
             referencedRelation: "companies"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "reservations_company_id_stock_item_id_fkey"
             columns: ["company_id", "stock_item_id"]
+            isOneToOne: false
             referencedRelation: "stock_items"
             referencedColumns: ["company_id", "id"]
           },
@@ -706,12 +728,14 @@ export type GeneratedDatabase = {
           {
             foreignKeyName: "signing_document_versions_company_id_document_id_fkey"
             columns: ["company_id", "document_id"]
+            isOneToOne: false
             referencedRelation: "documents"
             referencedColumns: ["company_id", "id"]
           },
           {
             foreignKeyName: "signing_document_versions_company_id_fkey"
             columns: ["company_id"]
+            isOneToOne: false
             referencedRelation: "companies"
             referencedColumns: ["id"]
           },
@@ -801,24 +825,28 @@ export type GeneratedDatabase = {
           {
             foreignKeyName: "signing_jobs_company_id_deal_id_fkey"
             columns: ["company_id", "deal_id"]
+            isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["company_id", "id"]
           },
           {
             foreignKeyName: "signing_jobs_company_id_document_id_document_version_fkey"
             columns: ["company_id", "document_id", "document_version"]
+            isOneToOne: true
             referencedRelation: "signing_document_versions"
             referencedColumns: ["company_id", "document_id", "document_version"]
           },
           {
             foreignKeyName: "signing_jobs_company_id_document_id_fkey"
             columns: ["company_id", "document_id"]
+            isOneToOne: false
             referencedRelation: "documents"
             referencedColumns: ["company_id", "id"]
           },
           {
             foreignKeyName: "signing_jobs_company_id_fkey"
             columns: ["company_id"]
+            isOneToOne: false
             referencedRelation: "companies"
             referencedColumns: ["id"]
           },
@@ -830,6 +858,7 @@ export type GeneratedDatabase = {
               "template_id",
               "template_version",
             ]
+            isOneToOne: false
             referencedRelation: "signing_templates"
             referencedColumns: [
               "company_id",
@@ -879,6 +908,7 @@ export type GeneratedDatabase = {
           {
             foreignKeyName: "signing_templates_company_id_fkey"
             columns: ["company_id"]
+            isOneToOne: false
             referencedRelation: "companies"
             referencedColumns: ["id"]
           },
@@ -923,6 +953,7 @@ export type GeneratedDatabase = {
           {
             foreignKeyName: "signing_webhook_inbox_job_id_fkey"
             columns: ["job_id"]
+            isOneToOne: false
             referencedRelation: "signing_jobs"
             referencedColumns: ["id"]
           },
@@ -979,12 +1010,14 @@ export type GeneratedDatabase = {
           {
             foreignKeyName: "stock_items_company_id_fkey"
             columns: ["company_id"]
+            isOneToOne: false
             referencedRelation: "companies"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "stock_items_company_id_vehicle_id_fkey"
             columns: ["company_id", "vehicle_id"]
+            isOneToOne: false
             referencedRelation: "vehicles"
             referencedColumns: ["company_id", "id"]
           },
@@ -1029,12 +1062,14 @@ export type GeneratedDatabase = {
           {
             foreignKeyName: "vehicle_costs_company_id_fkey"
             columns: ["company_id"]
+            isOneToOne: false
             referencedRelation: "companies"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "vehicle_costs_company_id_stock_item_id_fkey"
             columns: ["company_id", "stock_item_id"]
+            isOneToOne: false
             referencedRelation: "stock_items"
             referencedColumns: ["company_id", "id"]
           },
@@ -1085,6 +1120,7 @@ export type GeneratedDatabase = {
           {
             foreignKeyName: "vehicles_company_id_fkey"
             columns: ["company_id"]
+            isOneToOne: false
             referencedRelation: "companies"
             referencedColumns: ["id"]
           },
@@ -1117,6 +1153,17 @@ export type GeneratedDatabase = {
       }
       activate_customer_contract_account: {
         Args: { p_invitation_id: string }
+        Returns: Json
+      }
+      advertising_removals: {
+        Args: {
+          p_action?: string
+          p_after_id?: string
+          p_company_id: string
+          p_job_id?: string
+          p_reference?: string
+          p_revision?: string
+        }
         Returns: Json
       }
       apply_advertising_invoice_email_event: {
@@ -1544,6 +1591,15 @@ export type GeneratedDatabase = {
         }
         Returns: string
       }
+      create_existing_customer_lead: {
+        Args: {
+          company: string
+          customer: string
+          lead_subject: string
+          submission: string
+        }
+        Returns: string
+      }
       create_finance_intake_request: {
         Args: {
           p_company_id: string
@@ -1696,6 +1752,7 @@ export type GeneratedDatabase = {
           p_company_id: string
           p_inquiry_id?: string
           p_kind: string
+          p_seen_ids?: string[]
         }
         Returns: Json
       }
@@ -1749,6 +1806,10 @@ export type GeneratedDatabase = {
       }
       finalize_verified_blocket_job: {
         Args: { p_job_id: string }
+        Returns: Json
+      }
+      finance_queue: {
+        Args: { p_actor: string; p_command: Json }
         Returns: Json
       }
       finish_advertising_invoice_email: {
@@ -1873,6 +1934,7 @@ export type GeneratedDatabase = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      get_dashboard_inventory: { Args: { p_company_id: string }; Returns: Json }
       get_deal_archive: {
         Args: { p_company_id: string; p_deal_id: string }
         Returns: Json
@@ -1897,6 +1959,10 @@ export type GeneratedDatabase = {
         }
         Returns: Json
       }
+      get_finance_history_case: {
+        Args: { p_case_id: string; p_company_id: string }
+        Returns: Json
+      }
       get_guest_contract_archive: {
         Args: { p_invitation_id: string; p_token_hash: string }
         Returns: Json
@@ -1913,6 +1979,10 @@ export type GeneratedDatabase = {
           p_reference_id: string
         }
         Returns: Json
+      }
+      get_lead_receipt: {
+        Args: { company: string; submission: string }
+        Returns: string
       }
       get_my_company_access_status: {
         Args: Record<PropertyKey, never>
@@ -2364,6 +2434,15 @@ export type GeneratedDatabase = {
       }
       list_uploaded_pdf_signings: {
         Args: { p_company_id: string; p_deal_id: string }
+        Returns: Json
+      }
+      list_uploaded_pdf_signings_page: {
+        Args: {
+          p_before_id?: string
+          p_company_id: string
+          p_deal_id: string
+          p_pending_only: boolean
+        }
         Returns: Json
       }
       list_vehicle_photos: {
@@ -3043,6 +3122,7 @@ export type GeneratedDatabase = {
         Args: {
           p_company_id: string
           p_description: string
+          p_expected_price_ore?: string
           p_expected_version: number
           p_include_registration_number: boolean
           p_listing_id: string
@@ -3361,12 +3441,12 @@ export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends (DefaultSchemaTableNameOrOptions extends {
+  TableName extends DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never) = never,
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -3390,11 +3470,11 @@ export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends (DefaultSchemaTableNameOrOptions extends {
+  TableName extends DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never) = never,
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -3415,11 +3495,11 @@ export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends (DefaultSchemaTableNameOrOptions extends {
+  TableName extends DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never) = never,
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -3440,11 +3520,11 @@ export type Enums<
   DefaultSchemaEnumNameOrOptions extends
     | keyof DefaultSchema["Enums"]
     | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
+  EnumName extends DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never) = never,
+    : never = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -3457,11 +3537,11 @@ export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
     | keyof DefaultSchema["CompositeTypes"]
     | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
+  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never) = never,
+    : never = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }

@@ -15,6 +15,22 @@ test('network keyset pages reach all 503 own cars, 103 conversations and 153 mes
   const own=[...page.own],threads=[...page.threads];let more=true;
   while(more){const next=await call('dealer_network_more',[id(101),'own',own.at(-1).stockId,null]);own.push(...next.own);more=next.hasMore;}assert.equal(own.length,503);assert.equal(new Set(own.map(x=>x.stockId)).size,503);
   more=true;while(more){const next=await call('dealer_network_more',[id(101),'threads',threads.at(-1).id,null]);threads.push(...next.threads);more=next.hasMore;}assert.equal(threads.length,103);assert.equal(new Set(threads.map(x=>x.id)).size,103);
+  const reply=async inquiry=>db.query('insert into private.dealer_network_messages(inquiry_id,company_id,message,created_at) values ($1,$2,$3,clock_timestamp())',[inquiry,id(102),'Ny aktivitet']);
+  await reply(id(4103));
+  const recent=await call('dealer_network_page',[id(101),'',0]);
+  assert.equal(recent.threads[0].id,id(4103));
+  const visible=[...recent.threads];
+  await reply(visible.at(-1).id); // moved cursor
+  await reply(id(4102)); // unseen thread moved above the original cursor
+  more=true;
+  while(more){
+   const next=await call('dealer_network_more',[id(101),'threads',visible.at(-1).id,null,visible.map(t=>t.id)]);
+   assert.ok(next.threads.length>0);
+   visible.push(...next.threads);more=next.hasMore;
+   assert.ok(visible.length<=103);
+  }
+  assert.equal(visible[50].id,id(4102));
+  assert.equal(new Set(visible.map(t=>t.id)).size,103);
   const messages=[...page.threads[0].messages];assert.equal(messages.length,100);more=true;while(more){const next=await call('dealer_network_more',[id(101),'messages',messages[0].id,id(4001)]);messages.unshift(...next.messages);more=next.hasMore;}assert.equal(messages.length,153);assert.equal(messages[0].text,'Message1');assert.equal(messages.at(-1).text,'Message153');
   await assert.rejects(()=>call('dealer_network_more',[id(101),'own',own[0].stockId,null],id(2)),error=>error.code==='42501');await assert.rejects(()=>call('dealer_network_more',[id(101),'own',own[0].stockId,null],id(3)),error=>error.code==='42501');await assert.rejects(()=>call('dealer_network_more',[id(102),'threads',id(9999),null],id(2)),error=>error.code==='42501');
  }finally{await db.close();}

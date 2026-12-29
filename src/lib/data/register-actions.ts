@@ -150,7 +150,11 @@ export async function loadDashboardDeals(expectedCompanyId: string) {
       b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id)).slice(0, 4);
     const draftCount = drafts.counts.draft, reservedCount = reservations.counts.reserved;
     if (draftCount !== reservations.counts.draft || reservedCount !== drafts.counts.reserved) return null;
-    return { companyId, actorId: context.userId, role: context.role, rows,
+    // Check both full register pages before reducing to the four cards.
+    // If either page was truncated, continue checking until all active rows are known.
+    const needsRefresh = byId.size < draftCount + reservedCount ||
+      [...byId.values()].some(row => row.contractProgress?.status === 'pending');
+    return { companyId, actorId: context.userId, role: context.role, rows, needsRefresh,
       activeDealCount: String(draftCount + reservedCount), reservedDealCount: String(reservedCount) };
   } catch { return null; }
 }

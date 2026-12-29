@@ -17,3 +17,95 @@ test('network pages own cars, conversations and older messages using visible con
   await p.getByRole('button',{name:'Visa äldre meddelanden'}).click();await expect(p.getByText('Äldsta meddelandet',{exact:false})).toBeVisible();await p.getByRole('button',{name:'Läs in fler samtal'}).click();await expect(p.getByRole('heading',{name:'Äldre samtalet · Firma'})).toBeVisible();const calls=await p.evaluate(()=>window.fixture.calls.filter(c=>c.kind==='more'));assert.deepEqual(calls.map(c=>c.args),[[companyId,'own',id(4),null],[companyId,'messages',id(4),id(4)],[companyId,'threads',id(4),null]]);
  }finally{await p.close();}
 });
+
+test('search, navigation and new version require a new recipient and consent', async()=>{
+ const p=await setup('sales');
+ try{
+  const open=async()=>{await p.getByRole('button',{name:'Visa intresse'}).click();await p.getByLabel('Meddelande',{exact:true}).fill('Vill veta mer');await p.getByRole('checkbox').check()};
+  await open();
+  await p.evaluate(newId=>{
+   const read=window.fixture.read;
+   window.fixture.version=1;
+   window.fixture.read=async(...args)=>{
+    const result=await read(...args);
+    const item=result.data.items[0];
+    result.data.hasMore=!args[2];
+    if(!args[2]) result.data.items=[{id:newId,vehicle:{...item.vehicle,seller:'Firma B'},version:window.fixture.version}];
+    return result;
+   }
+  },id(5));
+  const send=p.getByRole('button',{name:'Skicka intresseanmälan'});
+  await p.getByLabel(/Sök märke/).fill('Firma B');
+  await p.getByRole('button',{name:'Sök'}).click();
+  await expect(send).toHaveCount(0);
+  await open();
+  await p.evaluate(()=>window.fixture.version++);
+  await p.getByRole('button',{name:'Uppdatera'}).click();
+  await expect(send).toHaveCount(0);
+  await open();
+  await p.getByRole('button',{name:'Nästa'}).click();
+  await expect(send).toHaveCount(0);
+  await p.getByRole('button',{name:'Föregående'}).click();
+  await p.getByRole('button',{name:'Visa intresse'}).click();
+  const form=p.locator('form').filter({has:send});
+  for(const s of ['Firma B',id(5),'250 000'])await expect(form).toContainText(s);
+  await expect(send).toBeDisabled();
+  await p.getByLabel('Meddelande',{exact:true}).fill('Till B');
+  await p.getByRole('checkbox').check();
+  await send.click();
+  await expect(p.getByRole('status')).toContainText('sparad');
+  assert.deepEqual(await p.evaluate(()=>window.fixture.calls.filter(c=>c.kind==='write').map(c=>c.args[2])),[{action:'inquire',listingId:id(5),version:2,consent:true,message:'Till B'}]);
+ }finally{await p.close()}
+});
+
+test('retry clears only the acknowledged reply and preserves other drafts',async()=>{
+ const p=await setup('sales');
+ try{
+  await p.getByRole('button',{name:'Visa intresse'}).waitFor();
+  await p.evaluate(ids=>{
+   const read=window.fixture.read;
+   window.fixture.fail=true;
+   window.fixture.read=async(...args)=>{
+    const result=await read(...args);
+    result.data.threads=ids.map((id,i)=>({id,title:'Bil '+i,counterparty:'Firma',senderEmail:'a@example.test',direction:'received',messages:[],hasOlderMessages:false}));
+    return result;
+   }
+  },[id(12),id(13)]);
+  await p.getByRole('button',{name:'Uppdatera'}).click();
+  const first=p.getByLabel('Svara om Bil 0'),other=p.getByLabel('Svara om Bil 1'),send=p.getByRole('button',{name:'Skicka svar'}).first();
+  await other.fill('Ett annat utkast');
+  await first.fill('Mitt svar');
+  await send.click();
+  const retry=p.getByRole('button',{name:'Återförsök samma begäran'});
+  await expect(retry).toBeVisible();
+  await expect(first).toHaveValue('Mitt svar');
+  await p.evaluate(()=>window.fixture.fail=false);
+  await retry.click();
+  await expect(first).toHaveValue('');
+  await expect(other).toHaveValue('Ett annat utkast');
+  await expect(send).toBeDisabled();
+  await first.fill('   ');
+  await expect(send).toBeDisabled();
+  const writes=await p.evaluate(()=>window.fixture.calls.filter(c=>c.kind==='write'));
+  assert.equal(writes.length,2);
+  assert.deepEqual(writes[1].args,writes[0].args);
+  await other.locator('xpath=ancestor::form').getByRole('button').click();
+  await expect(other).toHaveValue('');
+ }finally{await p.close()}
+});
+
+test('listing conflict invalidates the consent even when the seller changes during submission',async()=>{
+ const p=await setup('sales');
+ try{
+  await p.getByRole('button',{name:'Visa intresse'}).click();
+  await p.getByLabel('Meddelande',{exact:true}).fill('Meddelande');
+  await p.getByRole('checkbox').check();
+  await p.evaluate(()=>{window.fixture.write=async()=>({ok:false,code:'40001',error:'Annonsen har ändrats'})});
+  await p.getByRole('button',{name:'Skicka intresseanmälan'}).click();
+  await expect(p.getByRole('alert')).toContainText('Annonsen har ändrats');
+  await expect(p.getByRole('checkbox')).toHaveCount(0);
+  await p.getByRole('button',{name:'Uppdatera'}).click();
+  await p.getByRole('button',{name:'Visa intresse'}).click();
+  await expect(p.getByRole('checkbox')).not.toBeChecked();
+ }finally{await p.close()}
+});

@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState, useTransition, type Change
 import { useRouter } from 'next/navigation';
 import { Upload } from 'lucide-react';
 import { importStockAction, reviewStockImportAction, type StockImportResult } from '@/lib/data/import-actions';
-import { MAX_IMPORT_BYTES, STOCK_FIELDS, parseStockCsv, suggestStockMapping, validateStockRows, type StockMapping } from '@/lib/data/stock-import.mjs';
+import { MAX_IMPORT_BYTES, STOCK_FIELDS, ambiguousPriceColumns, parseStockCsv, suggestStockMapping, validateStockRows, type StockMapping } from '@/lib/data/stock-import.mjs';
 
 const formatMoney = (ore: number) => new Intl.NumberFormat('sv-SE', { style: 'currency', currency: 'SEK' }).format(ore / 100);
 const vatLabels: Record<string, string> = { standard: 'Vanlig moms', vmb: 'VMB', unknown: 'Ej klassificerad' };
@@ -36,6 +36,10 @@ function ScopedStockImport({ canImport, demo = false, companyId, existingRegistr
   const completed = result?.ok && result.count !== undefined;
   const parsed = useMemo(() => csv ? parseStockCsv(csv) : null, [csv]);
   const checked = useMemo(() => parsed ? validateStockRows(parsed, mapping, completed ? [] : existingRegistrations) : null, [parsed, mapping, existingRegistrations, completed]);
+  const rowLabels = new Map(parsed?.rows.map(row=>{
+    const registration = row.cells[mapping.registration_number]?.trim();
+    return [row.rowNumber, registration ? `Rad ${row.rowNumber} · ${registration} · ` : `Rad ${row.rowNumber} · `];
+  }));
   const issues = [...(checked?.issues ?? []), ...(result?.issues ?? [])].filter((issue, index, all) => all.findIndex((other) => other.row === issue.row && other.field === issue.field && other.message === issue.message) === index);
   const busy = pending || reading;
 
@@ -102,23 +106,32 @@ function ScopedStockImport({ canImport, demo = false, companyId, existingRegistr
     <div className="workspace-form" style={{ padding: 20 }}>
       <p className="form-intro">Välj en CSV-fil i UTF-8 med rubrikrad och högst 500 bilar, maximalt 1 MB. Komma och semikolon stöds. Priser anges i kronor och mätarställning i kilometer.</p>
       <p className="settings-note">Inköpspriset och försäljningspriset ska vara totalbelopp inklusive eventuell moms, enligt respektive underlag. Momsmodell måste anges uttryckligen som standard, vmb eller unknown för varje bil. Registreringsnummer som redan finns i företaget eller upprepas i filen måste rättas.</p>
-      {demo ? <p className="inline-note">Demoläge: du kan förhandsgranska en fil. Inga bilar sparas.</p> : !canImport ? <p className="inline-note">Din roll kan förhandsgranska importer. En ägare, administratör eller säljare kan spara dem.</p> : null}
+      {demo ? <p className="inline-note">Demoläge: du kan förhandsgranska en fil. Inga bilar sparas.</p> : !canImport ? <p className="inline-note">Din roll kan förhandsgranska importer. En ägare eller administratör kan spara dem.</p> : null}
       <label htmlFor={`${id}-file`}>Lagerfil<input ref={fileRef} id={`${id}-file`} type="file" accept=".csv,text/csv" disabled={busy || unknown || denied || Boolean(completed)} onChange={chooseFile} /></label>
       {reading ? <p role="status">Läser CSV-filen…</p> : null}
       {fileError ? <p className="notice notice-error" role="alert">{fileError}</p> : null}
       {parsed?.headers.length ? <>
         <p className="small muted">{filename} · {parsed.rows.length} bilar · {parsed.delimiter === ';' ? 'Semikolon' : 'Komma'} som avgränsare</p>
         <fieldset style={{ border: 0, padding: 0, margin: 0 }} disabled={busy || unknown || denied || Boolean(completed)}><legend style={{ fontWeight: 600, marginBottom: 16 }}>Koppla filens kolumner</legend>
+          {ambiguousPriceColumns(parsed.headers).map(({field, columns}) => (
+            <p className="inline-note" key={field.key} style={{overflowWrap:'anywhere'}}>
+              Flera kolumner matchar {field.label.toLowerCase()}. Välj kolumn nedan.
+              {columns.map(index => <span key={index} style={{display:'block'}}>{parsed.headers[index]} · {parsed.rows[0]?.cells[index]?.slice(0,80) || 'Tomt på första raden'}</span>)}
+            </p>
+          ))}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,220px),1fr))', gap: 16 }}>
-            {STOCK_FIELDS.map((field) => <label key={field.key} htmlFor={`${id}-${field.key}`}>{field.label}<select id={`${id}-${field.key}`} value={mapping[field.key] ?? -1} onChange={(event) => { setMapping((previous) => ({ ...previous, [field.key]: Number(event.target.value) })); clearReview(); }}><option value={-1}>Välj kolumn</option>{parsed.headers.map((header, index) => <option key={index} value={index}>{header}</option>)}</select></label>)}
+            {STOCK_FIELDS.map((field) => <label key={field.key} htmlFor={`${id}-${field.key}`}>{field.label}<select id={`${id}-${field.key}`} value={mapping[field.key] ?? -1} onChange={(event) => { const column = Number(event.target.value);
+              const confirmed = ambiguousPriceColumns(parsed.headers).some(candidate => candidate.field.key === field.key);
+              setMapping(previous => ({...previous, [field.key]: column, ...(confirmed ? {['confirmed_' + field.key]: column} : {})}));
+              clearReview(); }}><option value={-1}>Välj kolumn</option>{parsed.headers.map((header, index) => <option key={index} value={index}>{header}</option>)}</select></label>)}
           </div>
         </fieldset>
         {checked?.preview.length ? <div>
-          <p className="small muted">Förhandsgranskning av {showAll ? checked.preview.length : Math.min(20, checked.preview.length)} av {checked.preview.length} bilar. CSV-radnumret räknar poster inklusive rubrikraden.</p>
+          <p className="small muted">Förhandsgranskning av {showAll ? checked.preview.length : Math.min(20, checked.preview.length)} av {checked.preview.length} bilar. Radnumret visar var posten börjar i CSV-filen, inklusive tomrader.</p>
           <div className="table-scroll"><table className="data-table"><caption className="sr-only">Förhandsgranskning av lagerimport</caption><thead><tr><th>Rad</th><th>Reg.nr / bil</th><th>Årsmodell / km</th><th>Drivlina</th><th>Inköpspris</th><th>Försäljningspris</th><th>Momsmodell</th><th>Kontroll</th></tr></thead><tbody>{(showAll ? checked.preview : checked.preview.slice(0, 20)).map((row) => <tr key={row.rowNumber}><td>{row.rowNumber}</td><td><strong>{row.registration}</strong><span className="cell-subtext">{row.make} {row.model}</span></td><td>{row.values ? <>{row.values.model_year}<span className="cell-subtext">{row.values.mileage_km.toLocaleString('sv-SE')} km</span></> : '—'}</td><td>{row.values ? <>{fuelLabels[row.values.fuel]}<span className="cell-subtext">{row.values.gearbox === 'automatic' ? 'Automat' : 'Manuell'}</span></> : '—'}</td><td className="numeric">{row.values ? formatMoney(row.values.purchase_price_ore) : '—'}</td><td className="numeric">{row.values ? formatMoney(row.values.asking_price_ore) : '—'}</td><td>{row.values ? vatLabels[row.values.vat_scheme] : '—'}</td><td>{issues.some((issue) => issue.row === row.rowNumber) ? 'Behöver rättas' : 'Kontrollerad i filen'}</td></tr>)}</tbody></table></div>
           {checked.preview.length > 20 ? <button type="button" className="button button-outline button-small" onClick={() => setShowAll((value) => !value)}>{showAll ? 'Visa 20 bilar' : 'Visa alla bilar'}</button> : null}
         </div> : null}
-        {issues.length ? <div role="alert"><p><strong>{issues.length} uppgifter behöver rättas.</strong> Hela filen måste vara giltig innan importen kan sparas.</p><ul>{issues.map((issue, index) => <li key={index}>{issue.row !== null ? `Rad ${issue.row} · ` : ''}{fieldLabels[issue.field] ? `${fieldLabels[issue.field]}: ` : ''}{issue.message}</li>)}</ul></div> : null}
+        {issues.length ? <div role="alert"><p><strong>{issues.length} uppgifter behöver rättas.</strong> Hela filen måste vara giltig innan importen kan sparas.</p><ul>{issues.map((issue, index) => <li key={index}>{issue.row !== null ? rowLabels.get(issue.row) ?? `Rad ${issue.row} · ` : ''}{fieldLabels[issue.field] ? `${fieldLabels[issue.field]}: ` : ''}{issue.message}</li>)}</ul></div> : null}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
           <button type="button" className="button button-outline" disabled={busy || unknown || denied || !checked?.canImport || Boolean(completed) || Boolean(submission)} onClick={review}>{pending ? 'Kontrollerar…' : demo ? 'Granska filen' : 'Kontrollera mot hela lagret'}</button>
           {!demo && canImport ? <button type="button" className="button button-green" disabled={busy || denied || (!unknown && (!reviewed || !checked?.canImport)) || Boolean(completed)} onClick={submit}>{pending ? 'Bearbetar…' : submission ? 'Bekräfta importen igen' : `Importera ${checked?.rows.length ?? 0} bilar`}</button> : null}

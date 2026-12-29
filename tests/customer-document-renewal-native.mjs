@@ -14,6 +14,8 @@ const json=(source,name='authenticated',user=U)=>JSON.parse(run(`select to_jsonb
 const svc=(name,args)=>json(`select public.${name}(${args.map(q).join(',')})`,'service_role',null);
 const auth=(name,args)=>json(`select public.${name}(${args.map(q).join(',')})`);
 let offer,signing,oldOffer,oldContract,pendingOffer,oldPending,crypto,bodyRenderer,legacy,legacyRows,legacyQueuedState;const legacyAdmin=id(1100),legacyRenewals=[];
+const renewalStart='20261018171440';
+const renewalEnd='20261018172525_customer_document_completed_legacy_replay.sql';
 const isRenewalAddition=name=>name.includes('_customer_document_renewal_')||name.endsWith('_customer_document_completed_legacy_replay.sql');
 const secret='native-guest-renewal-test-only-encryption-secret';
 const tokenHash=token=>createHash('sha256').update(token).digest('hex');
@@ -34,15 +36,38 @@ async function pair(name){const a=session(name+'_a'),b=session(name+'_b');await 
 const failure=(source,code='42501',runtime='service_role',user=null)=>assert.throws(()=>run(source,runtime,user),new RegExp(code+'|'+(code==='40001'?'changed|conflict|review|unavailable|locked':'unavailable|denied|account|Account|permission|source|Source|role|Role'),'i'));
 
 test('native legacy generation zero upgrade preserves ciphertext, token, original AAD, provider key and signature audit',async()=>{
- await bootstrap({skipMigration:isRenewalAddition});const loader=await createSourceLoader();crypto=loader.load('@/lib/email/account-invitation-content');bodyRenderer=loader.load('@/lib/email/customer-contract-invitation-content');
+ await bootstrap({skipMigration:name=>name>=renewalStart});const loader=await createSourceLoader();crypto=loader.load('@/lib/email/account-invitation-content');bodyRenderer=loader.load('@/lib/email/customer-contract-invitation-content');
  sql(`insert into auth.users(id,email,email_confirmed_at)values(${q(U)},'native-renewal-owner@example.invalid',now());insert into private.account_approvals(user_id,status,updated_by)values(${q(U)},'approved',${q(U)});insert into public.companies(id,name,organisation_number,created_by)values(${q(C)},'Native guest renewal dealer','5568554884',${q(U)});insert into public.memberships(company_id,user_id,role)values(${q(C)},${q(U)},'owner');insert into public.customers(id,company_id,name,email)values(${q(CU)},${q(C)},'Guest Buyer',${q(EMAIL)});insert into public.vehicles(id,company_id,registration_number,make,model,model_year)values(${q(V)},${q(C)},'AF23000','Fixture','Guest',2020);insert into public.stock_items(id,company_id,vehicle_id,purchase_price_ore,asking_price_ore,vat_scheme)values(${q(S)},${q(C)},${q(V)},100,200,'standard');insert into public.deals(id,company_id,stock_item_id,customer_id,sale_price_ore,created_by)values(${q(D)},${q(C)},${q(S)},${q(CU)},200,${q(U)});`);
  const client=session('native_legacy_seed');await client.ready();try{const db=adapter(client),offerId=await rpc(db,U,'create_offer_version',[C,D,id(10),'Guest original terms',new Date().toISOString().slice(0,10),true]);offer=(await rpc(db,U,'publish_offer_review',[C,D,offerId,id(11)])).review;oldOffer=await capability(db,'offer_invitation',offer.id,Buffer.alloc(32,1).toString('base64url'));signing=await createSigning({db,offer:offerId,review:offer},oldOffer);oldContract=await capability(db,'contract_invitation',signing.id,Buffer.alloc(32,2).toString('base64url'));
  await db.exec(`insert into public.vehicles(id,company_id,registration_number,make,model,model_year)values('${id(207)}','${C}','AF23001','Fixture','Offer',2020);insert into public.stock_items(id,company_id,vehicle_id,purchase_price_ore,asking_price_ore,vat_scheme)values('${id(206)}','${C}','${id(207)}',100,200,'standard');insert into public.deals(id,company_id,stock_item_id,customer_id,sale_price_ore,created_by)values('${id(204)}','${C}','${id(206)}','${CU}',200,'${U}');`);
  const pendingId=await rpc(db,U,'create_offer_version',[C,id(204),id(210),'Pending renewal offer',new Date().toISOString().slice(0,10),true]);pendingOffer=(await rpc(db,U,'publish_offer_review',[C,id(204),pendingId,id(211)])).review;oldPending=await capability(db,'offer_invitation',pendingOffer.id,Buffer.alloc(32,3).toString('base64url'));
  await db.exec(`insert into auth.users(id,email,email_confirmed_at)values('${legacyAdmin}','native-existing-admin@example.invalid',now());insert into private.account_approvals(user_id,status,updated_by)values('${legacyAdmin}','approved','${U}');insert into public.memberships(company_id,user_id,role)values('${C}','${legacyAdmin}','admin');`);await seedCanonicalRenewal(db,1200,false);await seedCanonicalRenewal(db,1300,true);await seedCanonicalCompleted(db,2000,false,40);await seedCanonicalCompleted(db,2100,true,50);}finally{client.close();}
  ageNativeCapabilities();
- legacy=immutableState();legacyRows=frozenLegacyRows();legacyQueuedState=oldRenewalState();const directory=new URL('supabase/migrations/',repository),files=(await readdir(directory)).filter(isRenewalAddition).sort();assert.equal(files.length,10);const appliedHashes=[];for(const filename of files){const source=await readFile(new URL(filename,directory),'utf8');assert.ok(source.trim(),`Migration ${filename} is not ready`);sql(source);appliedHashes.push(createHash('sha256').update(source).digest('hex')+'  supabase/migrations/'+filename);}await writeFile('/tmp/trafexa-customer-renewal-native-oct18-sql-manifest.sha256',appliedHashes.join('\n')+'\n');assert.equal(frozenLegacyRows(),legacyRows);assert.equal(oldRenewalState(),legacyQueuedState);assert.equal(immutableState(),legacy);assert.equal(crypto.decryptInvitationBody(oldContract.ciphertext,oldContract.emailId,secret),oldContract.body);assert.throws(()=>crypto.decryptInvitationBody(oldContract.ciphertext,id(999),secret));
+ legacy=immutableState();legacyRows=frozenLegacyRows();legacyQueuedState=oldRenewalState();const directory=new URL('supabase/migrations/',repository),files=(await readdir(directory)).filter(name=>name.endsWith('.sql') && name>=renewalStart && name<=renewalEnd).sort();
+ assert.equal(files.length,10);
+ assert.ok(files.every(isRenewalAddition));const appliedHashes=[];for(const filename of files){const source=await readFile(new URL(filename,directory),'utf8');assert.ok(source.trim(),`Migration ${filename} is not ready`);sql(source);appliedHashes.push(createHash('sha256').update(source).digest('hex')+'  supabase/migrations/'+filename);}await writeFile('/tmp/trafexa-customer-renewal-native-oct18-sql-manifest.sha256',appliedHashes.join('\n')+'\n');assert.equal(frozenLegacyRows(),legacyRows);assert.equal(oldRenewalState(),legacyQueuedState);assert.equal(immutableState(),legacy);assert.equal(crypto.decryptInvitationBody(oldContract.ciphertext,oldContract.emailId,secret),oldContract.body);assert.throws(()=>crypto.decryptInvitationBody(oldContract.ciphertext,id(999),secret));
  const transport=loader.load('@/lib/email/account-invitation-transport');let captured;await transport.sendAccountInvitation({invitationId:oldContract.emailId,firstAttemptAt:new Date().toISOString(),body:oldContract.body,apiKey:'native-test-only-placeholder',idempotencyKey:`trafexa/${oldContract.emailId}`},async(_url,init)=>{captured=init;return{ok:true,status:200,json:async()=>({id:'native_provider_only'})};});assert.equal(captured.headers['Idempotency-Key'],`trafexa/${oldContract.emailId}`);assert.equal(captured.body,oldContract.body);assert.equal(sql(`select max(generation)from private.transactional_email_outbox where id in(${[oldOffer.emailId,oldContract.emailId,oldPending.emailId].map(q).join(',')})`),'0');assert.equal(sql("select count(*)from information_schema.columns where table_schema='private'and table_name='transactional_email_outbox'and column_name='delivery_generation'"),'0');saveFixture();
+});
+
+test('chronological upgrade to current schema preserves the renewed-link fixture and all existing signature fields',async()=>{
+ const directory=new URL('supabase/migrations/',repository);
+ const current=(await readdir(directory)).filter(name=>name.endsWith('.sql')&&name>renewalEnd).sort();
+ assert.ok(current.includes('20261113104058_direct_deal_contracts.sql'));
+ for(const filename of current){
+   const source=await readFile(new URL(filename,directory),'utf8');
+   try{sql(source);}catch(error){throw new Error('Migration '+filename+' failed',{cause:error});}
+ }
+ const expected=JSON.parse(legacy);
+ assert.ok(expected.contractSignatures.length>0);
+ for(const signature of expected.contractSignatures){
+   assert.equal(signature.approval_method,undefined);
+   signature.approval_method='drawn';
+ }
+ assert.deepEqual(JSON.parse(immutableState()),expected);
+ assert.equal(frozenLegacyRows(),legacyRows);
+ assert.equal(oldRenewalState(),legacyQueuedState);
+ legacy=immutableState();
+ saveFixture();
 });
 
 function resultReceipt(value){return value.receipt??value;}

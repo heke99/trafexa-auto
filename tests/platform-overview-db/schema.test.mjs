@@ -23,3 +23,59 @@ test('actual deals offer versions customer decisions advertising and financing s
  insert into private.advertising_connections(company_id,channel,account_reference,status,dispatcher_id,created_by)values('${company}','blocket','private-account','requested',null,'${owner}'),('${company}','wayke','private-account','verified','overview-test','${owner}');
  insert into public.finance_applications(company_id,product,requested_amount_ore,status,created_by)select '${company}','stock',100,case i when 1 then 'intake' else 'withdrawn' end,'${owner}' from generate_series(1,2)i;
  `);const r=await overview(db);assert.deepEqual(r.deals,{total:'3',draft:'1',reserved:'1',cancelled:'1',completed:'0'});assert.deepEqual(r.offers,{versions:'3',customerReviews:'3',accepted:'1',declined:'1'});assert.deepEqual(r.advertising,{draft:'1',ready:'1',connectionsRequested:'1',connectionsVerified:'1'});assert.equal(r.financing.intakeRequests,'1');assert.ok(!JSON.stringify(r).includes('private-account'));assert.ok(!JSON.stringify(r).includes('Customer'));}finally{await db.close();}});
+
+test('finance queue follows an existing intake through takeover, stale reply and closure', async()=>{
+ const db=await setup();
+ const other='ee170000-0000-0000-0000-000000000004';
+ const action=(command,actor=admin)=>asRole(db,'authenticated',actor,async t=>(await t.query('select public.finance_queue($1,$2) as result',[actor,JSON.stringify(command)])).rows[0].result);
+ try{
+  await db.exec(`insert into auth.users(id,email,email_confirmed_at) values('${other}','second@example.invalid',now());
+    insert into private.platform_admins(user_id,created_by) values('${other}','${admin}');
+    insert into public.finance_applications(company_id,created_by,product,requested_amount_ore)
+    select '${company}','${owner}','stock',1234599 from generate_series(1,21);`);
+  const list={operation:'list'};
+  await assert.rejects(action(list,owner),e=>e.code==='42501');
+  const first=await action(list);
+  assert.equal(first.more,true);assert.equal(first.items.length,20);
+  assert.equal((await action({...list,id:first.items.at(-1).id})).items.length,1);
+  assert.equal(first.total,(await overview(db)).financing.intakeRequests);
+  const {id,version,handling}=first.items[0];
+  assert.equal(handling,null);
+  const take={id,version,operation:'take',owner:'Anna',nextStep:'Följ upp',dueAt:'2099-01-02T10:00Z'};
+  await action(take);
+  await assert.rejects(action(take),e=>e.code==='40001');
+  assert.equal((await action(list)).items[0].handling.owner,'Anna');
+  await action({...take,version:1,owner:'Kim'},other);
+  const close={id,version:2,operation:'close',nextStep:'Återkopplat'};
+  await assert.rejects(action(close),e=>e.code==='40001');
+  await action(close,other);
+  await assert.rejects(action(close,other),e=>e.code==='40001');
+  assert.equal((await action(list)).total,'20');
+  assert.equal((await overview(db)).financing.intakeRequests,'20');
+  const state=(await db.query('select private.finance_case_state($1) as value',[id])).rows[0].value;
+  assert.ok(state.closedAt);assert.equal(state.owner,'Kim');assert.equal(state.nextStep,'Återkopplat');
+ }finally{await db.close();}
+});
+
+test('dashboard stock projection matches register top five at 5, 500 and 5000 rows',async()=>{
+ const db=await setup();
+ try{
+  let previous=0;
+  for(const size of [5,500,5000]){
+   await db.exec(`with v as (insert into public.vehicles(company_id,registration_number,make,model,model_year)
+     select '${company}','Q'||lpad(i::text,5,'0'),'Test','Exempel',2026 from generate_series(${previous+1},${size}) i returning id)
+     insert into public.stock_items(company_id,vehicle_id,purchase_price_ore,asking_price_ore,vat_scheme)
+     select '${company}',id,10000,15000,'unknown' from v;`);
+   const samples=[];
+   for(const name of ['get_workspace_inventory','get_dashboard_inventory']){
+    const start=performance.now();
+    const result=await asRole(db,'authenticated',owner,async tx=>(await tx.query('select public.'+name+'($1) as data',[company])).rows[0].data);
+    console.log({size,name,ms:Math.round(performance.now()-start),rows:result.rows.length,bytes:Buffer.byteLength(JSON.stringify(result))});
+    samples.push(result.rows);
+   }
+   assert.equal(samples[0].length,Math.min(size,500));assert.equal(samples[1].length,5);
+   assert.deepEqual(samples[1],samples[0].slice(0,5));
+   previous=size;
+  }
+ }finally{await db.close();}
+});

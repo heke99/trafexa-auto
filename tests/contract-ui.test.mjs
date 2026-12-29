@@ -97,3 +97,20 @@ test('successful template mutation followed by a failed reload cannot enable ano
   assert.equal(await page.evaluate(()=>window.fixture.calls.filter(c=>c.kind==='create').length),1);
  }finally{await page.close();}
 });
+
+test('template draft survives an unavailable read but is erased on permission loss',async()=>{
+ const page=await setup();
+ try{
+  const title=page.getByLabel('Mallnamn'),body=page.getByLabel('Avtalsvillkor'),refresh=page.getByRole('button',{name:'Uppdatera avtalsmallar'});
+  await title.fill('Eget mallutkast');await body.fill('Separata villkor');
+  for(const failure of [{throw:true},{ok:false,code:'unavailable',message:'Tillfälligt fel'},{ok:false,code:'access_denied',message:'Nekad'}]){
+   await page.evaluate(f=>window.fixture.responses.templates=[f],failure);
+   await refresh.click();
+   await expect(page.getByRole('alert')).toBeVisible();
+   await expect(page.getByText('Inga avtalsmallar att visa.')).toHaveCount(0);
+   await refresh.click();
+   await expect(title).toHaveValue(failure.code==='access_denied'?'':'Eget mallutkast');
+   await expect(body).toHaveValue(failure.code==='access_denied'?'':'Separata villkor');
+  }
+ }finally{await page.close();}
+});

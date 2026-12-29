@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { AdvertisingError, requireAdvertisingContext } from './context';
-import type { AdvertisingChannel, AdvertisingConnection, AdvertisingJob, AdvertisingJobStatus, AdvertisingListing, AdvertisingListingReceipt, AdvertisingPhoto, AdvertisingResult, AdvertisingScope, AdvertisingSendQuote, AdvertisingSendReceipt, AdvertisingSnapshot, AdvertisingStock, AdvertisingStockPage, AdvertisingWorkspacePage, StockAdvertisingDetails } from './database.types';
+import type { AdvertisingChannel, AdvertisingConnection, AdvertisingJob, AdvertisingJobStatus, AdvertisingListing, AdvertisingListingReceipt, AdvertisingPhoto, AdvertisingResult, AdvertisingScope, AdvertisingSendQuote, AdvertisingSendReceipt, AdvertisingSnapshot, AdvertisingStock, AdvertisingStockPage, AdvertisingWorkspacePage, RemovalPage, RemovalTask, StockAdvertisingDetails } from './database.types';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 class ActionError extends Error { constructor(readonly code: 'invalid_input' | 'conflict' | 'not_found' | 'connection_required' | 'unavailable' | 'access_denied') { super('Advertising action failed'); } }
@@ -160,6 +160,35 @@ function failure(error: unknown): AdvertisingResult<never> {
 function refresh() { try { revalidatePath('/advertising'); } catch { /* A durable receipt remains valid. */ } }
 function scope(context: { companyId: string; userId: string; role: AdvertisingScope['actorRole'] }): AdvertisingScope { return { companyId: context.companyId, actorUserId: context.userId, actorRole: context.role }; }
 
+function removalPage(value: unknown, companyId: string, userId: string, after: string|null): RemovalPage {
+  const page = object(value);
+  if (uuid(page.companyId) !== companyId || uuid(page.actorId) !== userId) throw new ActionError('access_denied');
+  const items = rows<RemovalTask>(page.items, 50, after, value => {
+    const row = object(value);
+    if (uuid(row.companyId) !== companyId || !/^[a-f0-9]{64}$/.test(String(row.revision))
+      || (row.status !== 'sold' && row.status !== 'requested' && row.status !== 'verified')) throw new ActionError('unavailable');
+    return { id: uuid(row.id), registration: text(row.registration, 100), channel: channel(row.channel),
+      revision: text(row.revision, 64), status: row.status,
+      recordedAt: row.status==='sold' ? null : timestamp(row.recordedAt),
+      reference: row.status==='sold' ? null : text(row.reference, 160) };
+  });
+  return { items, hasMore: bool(page.hasMore) };
+}
+
+export async function advertisingRemovalsAction(value: unknown): Promise<AdvertisingResult<AdvertisingScope & {removals:RemovalPage}>> {
+  try {
+    const row = input(value, ['companyId','after','jobId','revision','action','reference']);
+    const companyId = uuid(row.companyId), after = row.after == null ? null : uuid(row.after);
+    const write = row.jobId !== undefined;
+    if (write && (row.action !== 'requested' && row.action !== 'verified' || !/^[a-f0-9]{64}$/.test(String(row.revision)))) throw new ActionError('invalid_input');
+    const context = await requireAdvertisingContext(companyId, write ? 'write' : 'read');
+    const result = await context.db.rpc('advertising_removals', {p_company_id:companyId, ...(after ? {p_after_id:after} : {}),
+      ...(write ? {p_job_id:uuid(row.jobId), p_revision:text(row.revision,64), p_action:text(row.action,10), p_reference:text(row.reference,160).trim()} : {})});
+    rpcError(result.error);
+    return output(()=>({ok:true,...scope(context),removals:removalPage(result.data,companyId,context.userId,after)}));
+  } catch(error) { return failure(error); }
+}
+
 export async function listAdvertisingWorkspaceAction(value: unknown): Promise<AdvertisingResult<AdvertisingWorkspacePage>> {
   try {
     const row = input(value, ['companyId', 'pageKey', 'jobsPageKey', 'limit']);
@@ -169,7 +198,7 @@ export async function listAdvertisingWorkspaceAction(value: unknown): Promise<Ad
     rpcError(result.error);
     return output(() => {
       const page = object(result.data), listings = rows(page.listings, limit, pageKey, value => listing(value, companyId)), jobs = rows(page.jobs, limit, jobsPageKey, value => job(value, companyId));
-      return { ok: true, ...scope(context), listings, jobs, channels: connections(page.channels), nextPageKey: next(page.nextPageKey, listings), nextJobsPageKey: next(page.nextJobsPageKey, jobs) };
+      return { ok: true, ...scope(context), listings, jobs, ...(page.removals === undefined ? {} : { removals: removalPage(page.removals,companyId,context.userId,null) }), channels: connections(page.channels), nextPageKey: next(page.nextPageKey, listings), nextJobsPageKey: next(page.nextJobsPageKey, jobs) };
     });
   } catch (error) { return failure(error); }
 }
@@ -199,24 +228,26 @@ export async function getStockAdvertisingAction(value: unknown): Promise<Adverti
     return output(() => {
       const details = object(result.data), found = details.listing === null ? null : listing(details.listing, companyId), jobs = rows(details.jobs, 50, null, value => job(value, companyId));
       if (found && found.stockId !== stockId || jobs.some(item => item.stockId !== stockId)) throw new Error();
-      return { ok: true, ...scope(context), listing: found, jobs, channels: connections(details.channels) };
+      return { ok: true, ...scope(context), stockPriceOre: money(details.stockPriceOre), listing: found, jobs, channels: connections(details.channels) };
     });
   } catch (error) { return failure(error); }
 }
 
 async function save(value: unknown, creating: boolean): Promise<AdvertisingResult<{ receipt: AdvertisingListingReceipt }>> {
   try {
-    const keys = ['companyId', 'stockItemId', 'title', 'description', 'photoIds', 'includeRegistrationNumber', 'requestId'];
+    const keys = ['companyId', 'stockItemId', 'expectedStockPriceOre', 'title', 'description', 'photoIds', 'includeRegistrationNumber', 'requestId'];
     const row = input(value, creating ? keys : [...keys, 'listingId', 'expectedVersion']);
     const companyId = uuid(row.companyId), stockId = uuid(row.stockItemId), requestId = uuid(row.requestId), listingId = creating ? requestId : uuid(row.listingId), expectedVersion = creating ? 0 : integer(row.expectedVersion);
     const title = text(row.title, 160).trim(), description = text(row.description, 5000, true, true), ids = photoIds(row.photoIds), includeRegistrationNumber = row.includeRegistrationNumber === undefined ? false : bool(row.includeRegistrationNumber);
     const context = await requireAdvertisingContext(companyId, 'write');
-    const result = await context.db.rpc('save_vehicle_advertisement', { p_company_id: companyId, p_stock_id: stockId, p_listing_id: listingId, p_expected_version: expectedVersion, p_title: title, p_description: description, p_photo_ids: ids, p_include_registration_number: includeRegistrationNumber, p_request_id: requestId });
+    let expectedPrice: string;
+    try { expectedPrice = money(row.expectedStockPriceOre); } catch { throw new ActionError('invalid_input'); }
+    const result = await context.db.rpc('save_vehicle_advertisement', { p_expected_price_ore: expectedPrice, p_company_id: companyId, p_stock_id: stockId, p_listing_id: listingId, p_expected_version: expectedVersion, p_title: title, p_description: description, p_photo_ids: ids, p_include_registration_number: includeRegistrationNumber, p_request_id: requestId });
     rpcError(result.error);
     const receipt = output(() => {
       const row = object(result.data); receiptActor(row, context.userId, requestId);
       const saved = listing(row.listing, companyId);
-      if (saved.id !== listingId || saved.stockId !== stockId || saved.version !== expectedVersion + 1 || saved.status !== 'draft' || saved.snapshot.title !== title || saved.snapshot.description !== description || saved.snapshot.includeRegistrationNumber !== includeRegistrationNumber || JSON.stringify(saved.snapshot.photos.map(item => item.id)) !== JSON.stringify(ids)) throw new Error();
+      if (saved.snapshot.priceGrossOre !== expectedPrice || saved.id !== listingId || saved.stockId !== stockId || saved.version !== expectedVersion + 1 || saved.status !== 'draft' || saved.snapshot.title !== title || saved.snapshot.description !== description || saved.snapshot.includeRegistrationNumber !== includeRegistrationNumber || JSON.stringify(saved.snapshot.photos.map(item => item.id)) !== JSON.stringify(ids)) throw new Error();
       return { listing: saved };
     });
     refresh(); return { ok: true, receipt };

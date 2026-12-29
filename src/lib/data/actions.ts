@@ -100,7 +100,7 @@ export async function createVehicleAction(form:FormData) {
  if(!canManageStockIntake(role))throw new Error('Endast företagets ägare och administratörer kan registrera lagerinköp.');
  const {error}=await db.rpc('create_stock',{
  company,registration:requiredField(form,'registration_number',2,15).toUpperCase().replace(/\s/g,''),make_name:requiredField(form,'make'),model_name:requiredField(form,'model'),
- year:integerField(form,'model_year',1900,new Date().getUTCFullYear()+2),mileage:integerField(form,'mileage_km',0,3000000,0),
+ year:integerField(form,'model_year',1900,new Date().getUTCFullYear()+2),mileage:integerField(form,'mileage_km',0,2000000),
  fuel_type:enumField(form,'fuel',['petrol','diesel','electric','hybrid','other'],'petrol'),gearbox_type:enumField(form,'gearbox',['automatic','manual'],'automatic'),
  purchase_ore:moneyField(form,'purchase_price',true),asking_ore:moneyField(form,'asking_price'),vat:enumField(form,'vat_scheme',['standard','vmb','unknown'],'unknown')
  });if(error)throw error;

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { test } from 'node:test';
+import { before, test } from 'node:test';
 import { createRequestReact, createSourceLoader } from '../helpers/source-loader.mjs';
-import { sql, seed, value, sales, company, otherCompany, id, asUser } from './helpers.mjs';
-// Run schema.mjs first: this deliberately reuses its task-owned native database.
+import { bootstrap, sql, seed, value, sales, company, otherCompany, id, asUser } from './helpers.mjs';
+// Each matrix file runs in its own empty PostgreSQL container.
+before(bootstrap);
 const customer={companyId:company,requestId:id(901),name:'Cross-layer customer',kind:'person',email:'buyer@fixture.invalid',phone:'',address:'',notes:''};
 const intake={companyId:company,requestId:id(902),product:'stock',dealId:null,requestedAmount:'125000.29',deposit:'0',termMonths:'',note:'Cross-layer intake'};
 const count=table=>Number(sql(`select count(*)from ${table}`));

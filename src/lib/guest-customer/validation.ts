@@ -1,10 +1,11 @@
 import {parseOfferSnapshot} from '@/lib/documents/offer-pdf';
+import {parseOfferAvailability} from '@/lib/offer-review/availability';
 import type {OfferReview,CustomerOfferReview} from '@/lib/offer-review/types';
 import {record,id,integer,text} from '@/lib/contracts/validation';
 import {email} from '@/lib/contracts/signing-validation';
 function timestamp(v:unknown){if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}T/.test(v)||!Number.isFinite(Date.parse(v)))throw Error('Invalid timestamp');return v;}
 function review(v:unknown,scope?:{companyId:string;dealId:string},recipient?:string):OfferReview{
- const r=record(v);const result:OfferReview={id:id(r.id),companyId:id(r.companyId),dealId:id(r.dealId),offerId:id(r.offerId),offerVersion:integer(r.offerVersion),recipientEmail:email(r.recipientEmail),status:r.status as OfferReview['status'],version:integer(r.version),createdAt:timestamp(r.createdAt),decidedAt:r.decidedAt===null?null:timestamp(r.decidedAt),responderName:r.responderName===null?null:text(r.responderName,2,160),reason:r.reason===null?null:text(r.reason,2,500)};
+ const r=record(v);const result:OfferReview={...parseOfferAvailability(r.availability),id:id(r.id),companyId:id(r.companyId),dealId:id(r.dealId),offerId:id(r.offerId),offerVersion:integer(r.offerVersion),recipientEmail:email(r.recipientEmail),status:r.status as OfferReview['status'],version:integer(r.version),createdAt:timestamp(r.createdAt),decidedAt:r.decidedAt===null?null:timestamp(r.decidedAt),responderName:r.responderName===null?null:text(r.responderName,2,160),reason:r.reason===null?null:text(r.reason,2,500)};
  if(!['pending','accepted','declined','withdrawn','superseded','expired','unavailable'].includes(result.status)||scope&&(scope.companyId!==result.companyId||scope.dealId!==result.dealId)||recipient&&result.recipientEmail!==recipient)throw Error('invalid scope');
  if(['accepted','declined','withdrawn'].includes(result.status)!==(result.decidedAt!==null))throw Error('invalid state');
  if(['accepted','declined'].includes(result.status)!==(result.responderName!==null)||result.status==='accepted'&&result.reason!==null||['declined','withdrawn'].includes(result.status)&&result.reason===null||!['declined','withdrawn'].includes(result.status)&&result.reason!==null)throw Error('invalid state');

@@ -1,3 +1,5 @@
+import { gunzip } from 'node:zlib';
+import { promisify } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import fontkit from '@pdf-lib/fontkit';
@@ -74,7 +76,7 @@ export function formatOfferSignedMoney(value: string): string {
 }
 
 /** Wrap by actual font width, including a single token longer than one line. */
-export function wrapOfferText(text: string, font: PDFFont, size: number, maxWidth: number): string[] {
+export function wrapOfferText(text: string, font: Pick<PDFFont, "widthOfTextAtSize">, size: number, maxWidth: number): string[] {
   if (!(maxWidth > 0) || !(size > 0)) throw new Error('Invalid text dimensions');
   const lines: string[] = [];
   for (const paragraph of text.replace(/\r\n?/g, '\n').replace(/[\u2028\u2029]/g, '\n').split('\n')) {
@@ -100,6 +102,12 @@ function getFontBytes(): Promise<Buffer> {
   return fontBytes;
 }
 
+export class OfferCharacterError extends Error {
+  constructor(character: string) {
+    super(`Offertunderlaget innehåller ett tecken (U+${character.codePointAt(0)!.toString(16).toUpperCase()}) som PDF-teckensnittet inte stöder.`);
+  }
+}
+
 /** Only a stored snapshot is accepted: downloading never reads current prices or customers. */
 export async function generateOfferPdf(rawSnapshot: unknown, offerId: string): Promise<Uint8Array> {
   uuid.parse(offerId);
@@ -107,11 +115,31 @@ export async function generateOfferPdf(rawSnapshot: unknown, offerId: string): P
   const document = await PDFDocument.create();
   document.registerFontkit(fontkit);
   const font = await document.embedFont(await getFontBytes(), { subset: true });
-  // Fail clearly if a customer's characters cannot be represented; never emit
-  // a misleading replacement glyph in an offer document.
+  // Keep the original font for all characters it supports. Load and subset
+  // the CJK font only for offers that need it, including historical versions.
   const supported = new Set(font.getCharacterSet());
-  const printable = JSON.stringify(snapshot).replace(/\\[nrt]/g, '');
-  if (Array.from(printable).some((character) => !supported.has(character.codePointAt(0)!))) throw new Error('Offertunderlaget innehåller tecken som PDF-teckensnittet inte stöder.');
+  const needsFallback = (c: string) => !supported.has(c.codePointAt(0)!);
+  const fallback = Array.from(JSON.stringify(snapshot)).some(needsFallback)
+    ? await document.embedFont(await promisify(gunzip)(await readFile(join(process.cwd(), 'assets', 'fonts', 'EastAsian.ttf.gz'))), { subset: true })
+    : null;
+  const additional = new Set(fallback?.getCharacterSet());
+  function runs(value: string) {
+    if (!fallback && !Array.from(value).some(needsFallback)) return [{ value, font }];
+    const parts: {value:string; font:PDFFont}[] = [];
+    for (const c of value) {
+      const current = !needsFallback(c) ? font : additional.has(c.codePointAt(0)!) ? fallback : null;
+      if (!current) throw new OfferCharacterError(c);
+      const last = parts.at(-1);
+      if (last?.font === current) last.value += c;
+      else parts.push({value:c,font:current});
+    }
+    return parts;
+  }
+  const metrics = {
+    widthOfTextAtSize(value:string, size:number) {
+      return runs(value).reduce((sum, part) => sum + part.font.widthOfTextAtSize(part.value,size), 0);
+    },
+  };
   const issued = new Date(snapshot.issued_at);
   document.setTitle(`Offert v${snapshot.version} – ${snapshot.vehicle.registration_number}`);
   document.setAuthor(snapshot.company.name);
@@ -124,9 +152,13 @@ export async function generateOfferPdf(rawSnapshot: unknown, offerId: string): P
   let page = document.addPage([width, height]), y = height - margin;
   function newPage() { page = document.addPage([width, height]); y = height - margin; }
   function text(value: string, size = 10, color = ink, gap = 5) {
-    for (const line of wrapOfferText(value, font, size, contentWidth)) {
+    for (const line of wrapOfferText(value, metrics, size, contentWidth)) {
       if (y < margin + 36 + size) newPage();
-      page.drawText(line, { x: margin, y: y - size, size, font, color });
+      let x = margin;
+      for (const part of runs(line)) {
+        page.drawText(part.value, { x, y: y - size, size, font: part.font, color });
+        x += part.font.widthOfTextAtSize(part.value, size);
+      }
       y -= size * 1.5;
     }
     y -= gap;
@@ -167,7 +199,8 @@ export async function generateOfferPdf(rawSnapshot: unknown, offerId: string): P
     text(`Mätarställning: ${trade.mileage_km.toLocaleString('sv-SE')} km`);
     text(`Inbytesunderlag version ${trade.version}. Uppgifterna låstes när offertversionen skapades.`, 9, muted);
     text(`Inbytesvärde: ${formatOfferMoney(trade.value_ore)}`);
-    text(`Bekräftad skuld: ${formatOfferMoney(trade.debt_ore)}`);
+    text(`Skuld enligt inbytesunderlaget: ${formatOfferMoney(trade.debt_ore)}`);
+    text('Skulden är manuellt registrerad och inte verifierad hos kreditgivaren.', 9, muted);
     text(`Inbytets nettovärde efter skuld: ${formatOfferSignedMoney(trade.net_trade_in_ore)}`);
     text(`Belopp att betala: ${formatOfferSignedMoney(trade.amount_to_pay_ore)}`, 13, accent, 10);
     if (BigInt(trade.amount_to_pay_ore) < BigInt(0)) text('Det negativa beloppet innebär ett överskott till kunden enligt detta offertunderlag.', 9, muted);

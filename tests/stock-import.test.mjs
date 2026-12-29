@@ -128,3 +128,47 @@ test('year/mileage are bounded integers and names are never truncated', () => {
 test('forged fuel, gearbox and VAT choices are rejected instead of defaulted', () => {
   for (const column of [5, 6, 9]) { const row = [...valid]; row[column] = 'unrecognized'; assert.equal(check(csv([row])).canImport, false); }
 });
+
+test('two plausible price headers require an explicit choice independent of order', () => {
+  for (const [key,label] of [['asking_price','Pris'],['purchase_price','Inköpspris']]) {
+    const index = header.split(';').indexOf(key);
+    for (const first of [true,false]) {
+      const row = [...valid], labels = header.split(';');
+      const at = first ? 0 : row.length;
+      labels.splice(at,0,label); row.splice(at,0,'10000');
+      const parsed = parseStockCsv(labels.join(';')+'\n'+row.join(';'));
+      const mapping = suggestStockMapping(parsed.headers);
+      assert.equal(mapping[key],-1);
+      assert.equal(validateStockRows(parsed,mapping).canImport,false);
+      mapping[key]=first?index+1:index;
+      assert.equal(validateStockRows(parsed,mapping).canImport,false);
+      mapping['confirmed_'+key]=mapping[key];
+      assert.equal(validateStockRows(parsed,mapping).rows[0][key+'_ore'],index===7?12500029:15900009);
+      mapping[key]=at;
+      assert.equal(validateStockRows(parsed,mapping).canImport,false);
+    }
+  }
+});
+
+test('kilometres match manual entry up to and including 2 million',()=>{
+ for(const km of [1999999,2000000,2000001]){
+  const row=valid.slice();row[4]=String(km);
+  assert.equal(check(csv([row])).canImport,km<=2000000);
+ }
+});
+
+test('CSV errors point to physical start lines, including blank lines and quoted newlines',()=>{
+ for(const delimiter of [',',';'])for(const newline of ['\n','\r\n']){
+  const broken=valid.slice();broken[0]='ERR111';broken[4]='abc';
+  const quoted=valid.slice();quoted[2]='"Model'+newline+'Variant"';
+  const record=fields=>fields.map(field=>field.replace(',','.')).join(delimiter);
+  const title=header.replaceAll(';',delimiter);
+  const first=check([title,'',record(broken)].join(newline));
+  assert.equal(first.issues[0].row,3);
+  const checked=check([title,'','  ',record(quoted),'',record(broken)].join(newline));
+  assert.deepEqual(checked.preview.map(r=>r.rowNumber),[4,7]);
+  assert.deepEqual(checked.issues.map(i=>[i.field,i.row]),[['model',4],['mileage_km',7]]);
+  const invalid=parseStockCsv([title,'','ERR123'+delimiter+'"broken'].join(newline));
+  assert.ok(invalid.errors.some(e=>e.row===3));
+ }
+});

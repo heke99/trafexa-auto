@@ -1,18 +1,20 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, useTransition, type FormEvent } from 'react';
-import { createCustomerLeadAction, listCustomerLeadsAction, updateLeadStatusAction, type LeadCursor, type LeadStatus, type LeadSummary } from '@/lib/data/lead-actions';
+import { readAttempt, validAttempt, writeAttempt, type Attempt } from './pending-attempt';
+import { getLeadReceiptAction, findLeadCustomersAction, createCustomerLeadAction, listCustomerLeadsAction, updateLeadStatusAction, type LeadCursor, type LeadStatus, type LeadSummary } from '@/lib/data/lead-actions';
 
-export type CustomerLeadsProps = { companyId: string; canEdit: boolean; demo?: boolean };
+const lifetime=7*24*60*60*1000;
+export type CustomerLeadsProps = { companyId: string; userId:string; canEdit: boolean; demo?: boolean };
 const statusLabels: Record<LeadStatus, string> = { new: 'Ny', contacted: 'Kontaktad', qualified: 'Kvalificerad', closed: 'Avslutad' };
 const demoLeads: LeadSummary[] = [{ id: 'demo-lead', status: 'new', subject: 'Intresserad av en kombi. Följ upp önskemål och budget.', createdAt: '2026-10-13T10:00:00Z', customer: { id: 'demo-contact', name: 'Anna Exempel', email: 'anna@example.invalid', phone: null } }];
 
 /** A company switch creates fresh state, so a previous company's contacts never remain visible. */
 export function CustomerLeads(props: CustomerLeadsProps) {
-  return <CustomerLeadsPanel key={`${props.companyId}:${props.demo ? 'demo' : 'live'}`} {...props} />;
+  return <CustomerLeadsPanel key={`${props.companyId}:${props.userId}:${props.canEdit}:${props.demo ? 'demo' : 'live'}`} {...props} />;
 }
 
-function CustomerLeadsPanel({ companyId, canEdit, demo = false }: CustomerLeadsProps) {
+function CustomerLeadsPanel({ companyId, userId, canEdit, demo = false }: CustomerLeadsProps) {
   const fieldId = useId();
   const [open, setOpen] = useState(false);
   const [leads, setLeads] = useState<LeadSummary[]>(demo ? demoLeads : []);
@@ -27,6 +29,16 @@ function CustomerLeadsPanel({ companyId, canEdit, demo = false }: CustomerLeadsP
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [subject, setSubject] = useState('');
+  const attemptKey = `trafexa:lead:v1:${companyId}:${userId}`;
+  const [attempt,setAttempt] = useState<Attempt|null>(null);
+  const [existing,setExisting]=useState(false);
+  const [customerId,setCustomerId]=useState('');
+  const [query,setQuery]=useState('');
+  const [options,setOptions]=useState<NonNullable<LeadSummary['customer']>[]>([]);
+  const [more,setMore]=useState<string|null>(null);
+  useEffect(()=>{
+    if(userId&&!demo&&canEdit)setAttempt(readAttempt(attemptKey,lifetime));
+  },[userId,attemptKey,demo,canEdit]);
   const [uncertain,setUncertain]=useState(false);
   const retry = useRef<{ body: string; submission: string; fields:[string,string][] } | undefined>(undefined);
   const alive = useRef(true);
@@ -35,6 +47,7 @@ function CustomerLeadsPanel({ companyId, canEdit, demo = false }: CustomerLeadsP
   useEffect(() => { alive.current = true; return () => { alive.current = false; readSequence.current++; accessVerified.current = false; }; }, []);
   function clearRead(message: string, foreign = false) {
     accessVerified.current = false; setLeads([]); setCursor(undefined); setLoaded(false); setListError(message);
+    setOptions([]);setMore(null);setCustomerId('');setQuery('');
     if (foreign) { retry.current = undefined;setUncertain(false); setName(''); setEmail(''); setPhone(''); setSubject(''); setMessage(''); }
   }
   async function fetchLeads(older = false) {
@@ -65,13 +78,53 @@ function CustomerLeadsPanel({ companyId, canEdit, demo = false }: CustomerLeadsP
     });
   }
 
+  function resetAttempt() {
+    if(userId)writeAttempt(attemptKey,null);
+    setAttempt(null);retry.current=undefined;setUncertain(false);
+  }
+  function checkReceipt(){
+    if(!attempt||!userId||pending||!accessVerified.current)return;
+    startTransition(async()=>{
+      setError('');setMessage('');
+      try{
+        const result=await getLeadReceiptAction(companyId,userId,attempt.id);
+        if(!alive.current)return;
+        if(!result.ok){setError(result.message);return;}
+        resetAttempt();setMessage(result.message);
+        setName('');setEmail('');setPhone('');setSubject('');setCustomerId('');
+        await fetchLeads();
+      }catch{if(alive.current)setError('Kvittot kunde inte kontrolleras. Försök igen.');}
+    });
+  }
+  function searchCustomers(cursor?:string) {
+    if(!userId||pending||!accessVerified.current)return;
+    startTransition(async()=>{
+      setError('');setMessage('');setCustomerId('');setOptions([]);setMore(null);
+      try {
+        const result=await findLeadCustomersAction(companyId,userId,query.trim(),cursor);
+        if(!alive.current||!accessVerified.current)return;
+        if(!result.ok){setError(result.message);return;}
+        setOptions(result.customers);setMore(result.cursor);
+        if(!result.customers.length)setMessage('Inga kunder matchar sökningen.');
+      }catch{if(alive.current)setError('Kunderna kunde inte hämtas. Försök igen.');}
+    });
+  }
   function createLead(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (demo || !canEdit || !accessVerified.current || pending || !event.currentTarget.reportValidity()) return;
     const form = new FormData(event.currentTarget);
     form.set('company_id', companyId);
-    const body = JSON.stringify([companyId, name.trim(), email.trim().toLowerCase(), phone.trim(), subject.trim()]);
-    if (!retry.current || !uncertain&&retry.current.body !== body) retry.current = { body, submission: crypto.randomUUID(),fields:Array.from(form.entries()).map(([key,value])=>[key,String(value)]) };
+    if(userId)form.set('expected_user_id',userId);
+    if(existing&&!customerId&&!uncertain)return;
+    if(existing)form.set('existing_customer_id',customerId);
+    if(attempt&&!validAttempt(attempt,lifetime)){
+      setError('Försöket är äldre än sju dagar. Kontrollera kundlistan innan du startar en ny förfrågan.');return;
+    }
+    const currentAttempt=attempt??{id:crypto.randomUUID(),startedAt:Date.now()};
+    if(userId)writeAttempt(attemptKey,currentAttempt);
+    setAttempt(currentAttempt);
+    const body=JSON.stringify(Array.from(form.entries()));
+    if(!retry.current||(!uncertain&&retry.current.body!==body))retry.current={body,submission:currentAttempt.id,fields:Array.from(form.entries()).map(([key,value])=>[key,String(value)])};
     const frozen=new FormData();for(const [key,value]of retry.current.fields)frozen.set(key,value);
     frozen.set('submission_id', retry.current.submission);
     startTransition(async () => {
@@ -79,8 +132,8 @@ function CustomerLeadsPanel({ companyId, canEdit, demo = false }: CustomerLeadsP
       try {
         const result = await createCustomerLeadAction(frozen);
         if (!alive.current) return;
-        if (!result.ok) { setError(result.message);setUncertain(result.uncertain!==false);if(result.uncertain===false)retry.current=undefined;return; }
-        setMessage(result.message); setName(''); setEmail(''); setPhone(''); setSubject(''); retry.current = undefined;setUncertain(false);
+        if (!result.ok) { setError(result.message);setUncertain(result.uncertain!==false);if(result.uncertain===false){if(!attempt)resetAttempt();else retry.current=undefined;}return; }
+        setMessage(result.message); setName(''); setEmail(''); setPhone(''); setSubject('');setCustomerId('');resetAttempt();
         try { await fetchLeads(); }
         catch { if (alive.current) setError('Förfrågan är sparad, men listan kunde inte uppdateras. Uppdatera listan för att se den.'); }
       } catch { if (alive.current) {setUncertain(true);setError('Sparandet kunde inte bekräftas. Försök igen med samma uppgifter inom sju dagar.');} }
@@ -137,14 +190,31 @@ function CustomerLeadsPanel({ companyId, canEdit, demo = false }: CustomerLeadsP
       </div> : null}
       {!demo && canEdit ? <form onSubmit={createLead} className="workspace-form" style={{ marginTop: 24 }}>
         <h3>Ny kundförfrågan</h3>{uncertain?<p role="status">Resultatet är osäkert. Uppgifterna är låsta tills samma begäran har bekräftats. Återförsök sparandet nedan.</p>:null}
+        {attempt&&userId?<div className="inline-note">
+          <p>En tidigare förfrågan saknar bekräftelse. Kontrollera kvittot eller skicka samma uppgifter igen inom sju dagar.</p>
+          <button type="button" className="button button-outline" disabled={writesDisabled} onClick={checkReceipt}>Kontrollera tidigare kvitto</button>
+          <button type="button" className="text-link" disabled={writesDisabled} onClick={()=>{resetAttempt();setError('');}}>Starta en ny förfrågan</button>
+        </div>:null}
+        {loaded?<label>Kundkort<select disabled={fieldsDisabled} value={existing?'existing':'new'} onChange={event=>{setExisting(event.target.value==='existing');setCustomerId('');}}>
+          <option value="new">Skapa nytt kundkort</option><option value="existing">Använd befintligt kundkort</option>
+        </select></label>:null}
+        {existing?<div>
+          <label>Sök kund<input value={query} maxLength={100} disabled={fieldsDisabled} onChange={e=>{setQuery(e.target.value);setCustomerId('');setOptions([]);setMore(null);}}/></label>
+          <button type="button" className="button button-outline" disabled={fieldsDisabled} onClick={()=>searchCustomers()}>Hämta kunder</button>
+          {options.length?<label>Befintlig kund<select required disabled={fieldsDisabled} value={customerId} onChange={e=>setCustomerId(e.target.value)}>
+            <option value="">Välj kund</option>
+            {options.map(c=><option key={c.id} value={c.id}>{[c.name,c.email,c.phone].filter(Boolean).join(' · ')}</option>)}
+          </select></label>:null}
+          {more?<button type="button" className="text-link" disabled={fieldsDisabled} onClick={()=>searchCustomers(more)}>Nästa sida med kunder</button>:null}
+        </div>:<>
         <label htmlFor={`${fieldId}-name`}>Namn<input id={`${fieldId}-name`} name="name" required minLength={2} maxLength={160} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} disabled={fieldsDisabled} /></label>
         <div className="field-pair">
           <label htmlFor={`${fieldId}-email`}>E-post<input id={`${fieldId}-email`} name="email" type="email" maxLength={254} autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} disabled={fieldsDisabled} /></label>
           <label htmlFor={`${fieldId}-phone`}>Telefon<input id={`${fieldId}-phone`} name="phone" type="tel" maxLength={60} autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} disabled={fieldsDisabled} /></label>
         </div>
-        <p className="small muted">Ange minst e-post eller telefon.</p>
+        <p className="small muted">Ange minst e-post eller telefon.</p></>}
         <label htmlFor={`${fieldId}-subject`}>Ärende / anteckning<textarea id={`${fieldId}-subject`} name="subject" required maxLength={2000} rows={3} value={subject} onChange={(event) => setSubject(event.target.value)} disabled={fieldsDisabled} /></label>
-        <button className="button button-green" type="submit" disabled={writesDisabled || (!email.trim() && !phone.trim())}>{pending ? 'Sparar…' : 'Spara kundförfrågan'}</button>
+        <button className="button button-green" type="submit" disabled={writesDisabled || (existing ? !customerId&&!uncertain : !email.trim() && !phone.trim())}>{pending ? 'Sparar…' : 'Spara kundförfrågan'}</button>
       </form> : null}
       {message ? <p className="notice notice-success" role="status">{message}</p> : null}
       {error ? <p className="notice notice-error" role="alert">{error}</p> : null}

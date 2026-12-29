@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useTransition } from 'react';
 import { archiveVehiclePhotoAction, listVehiclePhotosAction } from '@/lib/vehicle-photos/actions';
 import { MAX_PHOTO_UPLOAD_BYTES, type VehiclePhoto } from '@/lib/vehicle-photos/types';
 
-type Props={companyId:string;stockId:string;userId?:string;canEdit?:boolean;demo?:boolean;onPhotosChange?:(photos:VehiclePhoto[])=>void;onBusyChange?:(busy:boolean)=>void;onAccessDenied?:(message:string)=>void};
+type Props={companyId:string;stockId:string;userId?:string;canEdit?:boolean;demo?:boolean;onPhotosChange?:(photos:VehiclePhoto[],verified:boolean)=>void;onBusyChange?:(busy:boolean)=>void;onAccessDenied?:(message:string)=>void};
 export function VehiclePhotoGallery(props:Props){return <PhotoPanel key={`${props.companyId}:${props.stockId}:${props.userId}:${!!props.canEdit}:${!!props.demo}`} {...props}/>;}
 function PhotoPanel({ companyId, stockId, canEdit = false, demo = false, onPhotosChange, onBusyChange, onAccessDenied }:Props) {
   const [photos, setPhotos] = useState<VehiclePhoto[]>([]);
@@ -24,7 +24,7 @@ function PhotoPanel({ companyId, stockId, canEdit = false, demo = false, onPhoto
   const archiveIntent = useRef<{ photoId: string; version: number; requestId: string } | null>(null);
   useEffect(() => { callback.current = onPhotosChange; }, [onPhotosChange]);
 
-  function clear() { setPhotos([]); callback.current?.([]); }
+  function clear() { setPhotos([]); callback.current?.([],false); }
   function failed(result: { code?: string; message: string }) {
     clear(); setError(result.message);
     if (result.code === 'access_denied') { markUnknown(null);setDenied(true); setReview(null);setFile(null);uploadIntent.current=null;archiveIntent.current=null;if(input.current)input.current.value='';onAccessDenied?.(result.message);report(false); }
@@ -34,7 +34,7 @@ function PhotoPanel({ companyId, stockId, canEdit = false, demo = false, onPhoto
     if (!alive.current||generation.current !== requestGeneration) return;
     if (!result.ok) { failed(result); return; }
     if(!Array.isArray(result.photos)||result.photos.some(photo=>photo.companyId!==companyId||photo.stockId!==stockId||photo.status!=='active')){failed({code:'access_denied',message:'Bildernas företag och lagerbil kunde inte verifieras.'});return;}
-    setPhotos(result.photos); callback.current?.(result.photos);
+    setPhotos(result.photos); callback.current?.(result.photos,true);
   }
   function load() {
     if (demo || denied || pending || locked.current || uncertain.current) return;

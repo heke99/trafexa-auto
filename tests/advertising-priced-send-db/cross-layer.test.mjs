@@ -1,3 +1,4 @@
+import { existingDataChecks } from '../helpers/existing-data-checks.mjs';
 // Reproduce: npm ci --prefix tests/crm-db --ignore-scripts
 // Then: node tests/advertising-priced-send-db/cross-layer.test.mjs
 import assert from 'node:assert/strict';
@@ -46,7 +47,7 @@ async function integration({actor = U, company = C} = {}) {
       return query;
     },
     async rpc(name, args) {
-      assert.ok(['get_advertising_send_quote', 'send_vehicle_advertisement_priced', 'list_company_advertising', 'save_vehicle_advertisement',
+      assert.ok(['advertising_removals', 'get_advertising_send_quote', 'send_vehicle_advertisement_priced', 'list_company_advertising', 'save_vehicle_advertisement',
         'list_advertising_billing', 'list_advertising_quantities', 'bind_advertising_listing_program'].includes(name), `Unexpected dealer RPC ${name}`);
       state.calls.push(['rpc', name, structuredClone(args)]);
       try {
@@ -192,7 +193,10 @@ test('priced send cross-layer: lost committed response retries recover the exact
   assert.equal(lost.code, 'unavailable'); assert.doesNotMatch(JSON.stringify(lost), /PRIVATE|priced-owner/);
   const recovered = success(await h.actions.sendAdvertisingListingAction(input), h).receipt;
   await rate(database, 'blocket', '99900', 1, id(22));
-  const edited = success(await h.actions.saveAdvertisingListingAction({companyId: C, stockItemId: S, listingId: L, expectedVersion: 2,
+  const stalePrice=await h.actions.saveAdvertisingListingAction({companyId:C,stockItemId:S,listingId:L,expectedVersion:2,
+    expectedStockPriceOre:'24900000',title:'Gammalt pris',description:'Text',photoIds:[P],requestId:randomUUID()});
+  assert.equal(stalePrice.code,'conflict');
+  const edited = success(await h.actions.saveAdvertisingListingAction({expectedStockPriceOre:'25000000',companyId: C, stockItemId: S, listingId: L, expectedVersion: 2,
     title: 'Senare annonsversion', description: 'Nyare text', photoIds: [P], includeRegistrationNumber: false, requestId: randomUUID()}), h);
   assert.equal(edited.receipt.listing.version, 3);
   assert.deepEqual(success(await h.actions.sendAdvertisingListingAction(input), h).receipt, recovered);
@@ -219,4 +223,30 @@ test('program price actual actions+SQL: lost store receipt retries exactly, cust
  assert.equal(page.items[0].priceSource,'program');assert.equal(page.items[0].program.storeId,store);assert.equal(page.items[0].program.version,1);assert.equal(page.items[0].unitPriceOre,'62000');assert.equal(JSON.stringify(page).includes('55555555'),false);
  await database.query("update public.memberships set status='suspended' where company_id=$1 and user_id=$2",[C,U]);
  const denied=await h.actions.bindAdvertisingListingProgramAction(input);assert.equal(denied.ok,false);assert.equal(denied.code,'access_denied');
+});
+
+test('sold car has one manual removal task per channel until separate confirmations, including receipt loss',async()=>{
+  await rate(database,'blocket','12500');await rate(database,'wayke','700',0,id(21));
+  const h=await integration();
+  const reviewed=success(await h.actions.getAdvertisingSendQuoteAction(selection()),h).quote;
+  const sent=success(await h.actions.sendAdvertisingListingAction(sendInput(reviewed)),h).receipt;
+  await publish(database,sent.jobs[0],'published-blocket');
+  await publish(database,sent.jobs[1],'published-wayke');
+  const read=async()=>success(await h.actions.listAdvertisingWorkspaceAction({companyId:C}),h).removals.items;
+  assert.equal((await read()).length,0);
+  await database.query("update public.stock_items set status='sold' where id=$1",[S]);
+  const tasks=await read();
+  assert.deepEqual(tasks.map(t=>t.channel).sort(),['blocket','wayke']);
+  const input={companyId:C,jobId:tasks[0].id,revision:tasks[0].revision,reference:'Kanalens ärende 123',action:'requested'};
+  assert.equal((await h.actions.advertisingRemovalsAction({...input,action:'verified'})).code,'conflict');
+  h.state.loseReceipt='advertising_removals';
+  assert.equal((await h.actions.advertisingRemovalsAction(input)).code,'unavailable');
+  success(await h.actions.advertisingRemovalsAction(input),h);
+  assert.deepEqual((await read()).map(t=>t.status),['requested','sold']);
+  const before=await existingDataChecks(database);
+  assert.equal(before.annons_saknar_begaran,1); assert.equal(before.annons_vantar_kvitto,1);
+  success(await h.actions.advertisingRemovalsAction({...input,action:'verified',reference:'Kanalens kvitto 124'}),h);
+  assert.deepEqual((await read()).map(t=>t.status),['verified','sold']);
+  assert.equal((await existingDataChecks(database)).annons_vantar_kvitto,0);
+  assert.equal((await database.query('select * from private.advertising_removal_receipts')).rows.length,2);
 });

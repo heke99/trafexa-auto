@@ -23,3 +23,30 @@ test('access denial clears import data, notifies parent and blocks further write
 test('demo previews locally and sends no import or review request',async()=>{const p=await setup({demo:true});try{await p.getByRole('button',{name:'Granska filen',exact:true}).click();await expect(p.getByRole('status')).toContainText('Demoläget sparar inga bilar');assert.equal(await p.evaluate(()=>window.fixture.calls.length),0);await expect(p.getByRole('button',{name:'Importera 1 bilar',exact:true})).toHaveCount(0);}finally{await p.close();}});
 
 test('review access denial purges selected CSV before any import can be submitted',async()=>{const p=await setup();try{await p.evaluate(()=>window.fixture.responses.review=[{ok:false,code:'access_denied',message:'Ingen åtkomst'}]);await p.getByRole('button',{name:'Kontrollera mot hela lagret',exact:true}).click();await expect(p.getByRole('alert')).toContainText('Ingen åtkomst');await expect(p.getByLabel('Lagerfil',{exact:true})).toBeDisabled();await expect(p.getByText('lager.csv',{exact:false})).toHaveCount(0);assert.equal((await writes(p)).length,0);assert.equal(await p.evaluate(()=>window.fixture.denied),1);}finally{await p.close();}});
+
+test('ambiguous selling prices expose examples and no review until an explicit selection',async()=>{
+ const p=await setup();
+ try{
+  const file=csv.replace('vat_scheme','vat_scheme;Pris')+';10000';
+  await p.getByLabel('Lagerfil',{exact:true}).setInputFiles({name:'två.csv',mimeType:'text/csv',buffer:Buffer.from(file)});
+  await expect(p.getByText(/Flera kolumner matchar/)).toContainText('159000,09');
+  await expect(p.getByText(/Flera kolumner matchar/)).toContainText('10000');
+  const field=p.locator('select[id$="-asking_price"]');
+  await expect(field).toHaveValue('-1');
+  await expect(p.getByRole('button',{name:'Kontrollera mot hela lagret'})).toBeDisabled();
+  await field.selectOption('8');
+  await review(p);
+  await p.getByRole('button',{name:'Importera 1 bilar'}).click();
+  await expect.poll(async()=> (await writes(p)).length).toBe(1);
+  assert.equal(JSON.parse((await writes(p))[0].input.mapping).confirmed_asking_price,8);
+ }finally{await p.close()}
+});
+
+test('physical line and registration identify the row to correct',async()=>{
+ const p=await setup();
+ try{
+  const file=csv.replace('\n','\n\n').replace('159000,09','invalid');
+  await p.getByLabel('Lagerfil',{exact:true}).setInputFiles({name:'rad.csv',mimeType:'text/csv',buffer:Buffer.from(file)});
+  await expect(p.getByRole('alert')).toContainText('Rad 3 · '+csv.split('\n')[1].split(';')[0]);
+ }finally{await p.close()}
+});

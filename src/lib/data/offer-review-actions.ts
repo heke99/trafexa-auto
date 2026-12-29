@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { CrmError } from '@/lib/crm/context';
 import { requireCustomerReviewContext, requireDealerReviewContext } from '@/lib/offer-review/context';
 import { parseOfferSnapshot } from '@/lib/documents/offer-pdf';
+import {parseOfferAvailability} from '@/lib/offer-review/availability';
 import type { OfferReview, CustomerOfferReview, DealerReviewPage, CustomerReviewPage, ReviewResult, RespondOfferReviewInput, ReviewOfferPreview } from '@/lib/offer-review/types';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function record(v:unknown):Record<string,unknown>{if(!v||typeof v!=='object'||Array.isArray(v))throw Error('invalid');return v as Record<string,unknown>;}
@@ -14,7 +15,7 @@ function email(v:unknown){const s=text(v,3,254).toLowerCase();if(!/^[^\s@]+@[^\s
 function timestamp(v:unknown){if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}T/.test(v)||!Number.isFinite(Date.parse(v)))throw Error('invalid');return v;}
 function date(v:unknown){if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||v.startsWith('0000'))throw Error('invalid');const d=new Date(v+'T00:00:00Z');if(!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==v)throw Error('invalid');return v;}
 function review(v:unknown,scope?:{companyId:string;dealId:string},recipient?:string):OfferReview{
- const r=record(v);const result:OfferReview={id:id(r.id),companyId:id(r.companyId),dealId:id(r.dealId),offerId:id(r.offerId),offerVersion:integer(r.offerVersion),recipientEmail:email(r.recipientEmail),status:r.status as OfferReview['status'],version:integer(r.version),createdAt:timestamp(r.createdAt),decidedAt:r.decidedAt===null?null:timestamp(r.decidedAt),responderName:r.responderName===null?null:text(r.responderName,2,160),reason:r.reason===null?null:text(r.reason,2,500)};
+ const r=record(v);const result:OfferReview={...parseOfferAvailability(r.availability),id:id(r.id),companyId:id(r.companyId),dealId:id(r.dealId),offerId:id(r.offerId),offerVersion:integer(r.offerVersion),recipientEmail:email(r.recipientEmail),status:r.status as OfferReview['status'],version:integer(r.version),createdAt:timestamp(r.createdAt),decidedAt:r.decidedAt===null?null:timestamp(r.decidedAt),responderName:r.responderName===null?null:text(r.responderName,2,160),reason:r.reason===null?null:text(r.reason,2,500)};
  if(!['pending','accepted','declined','withdrawn','superseded','expired','unavailable'].includes(result.status)||scope&&(scope.companyId!==result.companyId||scope.dealId!==result.dealId)||recipient&&result.recipientEmail!==recipient)throw Error('invalid scope');
  if(['accepted','declined','withdrawn'].includes(result.status)!==(result.decidedAt!==null))throw Error('invalid state');
  if(['accepted','declined'].includes(result.status)!==(result.responderName!==null)||result.status==='accepted'&&result.reason!==null||['declined','withdrawn'].includes(result.status)&&result.reason===null||!['declined','withdrawn'].includes(result.status)&&result.reason!==null)throw Error('invalid state');

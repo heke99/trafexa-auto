@@ -98,6 +98,7 @@ export async function createFinanceIntakeRequestAction(value: FinanceIntakeCreat
   try {
     const current = await context(input.companyId, 'finance_intake');
     const result = await current.db.rpc('create_finance_intake_request', { p_company_id: input.companyId, p_request_id: input.requestId, p_product: input.product, p_deal_id: input.dealId, p_requested_amount_ore: amount, p_deposit_ore: deposit, p_term_months: term, p_note: input.note }).abortSignal(AbortSignal.timeout(15000));
+    if (result.error?.code === 'P1014') return { ok:false, code:'invalid_input', invalidatedDealId:input.dealId, message:'Affären är avbruten. Välj en annan affär eller ta bort kopplingen.' };
     if (result.error) throw result.error;
     const saved = receipt(result.data, input.companyId, current.userId, input.requestId, 'finance_intake');
     await fresh(current, 'finance_intake'); invalidate('/finance');

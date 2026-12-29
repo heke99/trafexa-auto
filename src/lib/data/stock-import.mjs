@@ -1,4 +1,5 @@
 import Papa from 'papaparse';
+import { normalizeKronor } from './kronor.mjs';
 
 export const MAX_IMPORT_BYTES = 1024 * 1024;
 export const MAX_IMPORT_ROWS = 500;
@@ -31,33 +32,64 @@ export function parseStockCsv(text) {
   if (typeof text !== 'string' || new TextEncoder().encode(text).byteLength > MAX_IMPORT_BYTES) {
     return { headers: [], rows: [], delimiter: '', errors: [{ row: null, field: 'file', message: 'CSV-filen får vara högst 1 MB.' }] };
   }
-  const parsed = Papa.parse(text.replace(/^\uFEFF/, ''), { header: false, skipEmptyLines: 'greedy', delimitersToGuess: [',', ';'], dynamicTyping: false });
-  for (const error of parsed.errors) errors.push({ row: typeof error.row === 'number' ? error.row + 1 : null, field: 'file', message: 'CSV-formatet är ogiltigt. Kontrollera avgränsare och citattecken.' });
-  const data = /** @type {string[][]} */ (parsed.data);
-  const headers = (data[0] ?? []).map((value) => value.trim());
-  if (!headers.length || headers.every((value) => !value)) errors.push({ row: 1, field: 'file', message: 'Filen behöver en rubrikrad.' });
-  if (headers.length > 50) errors.push({ row: 1, field: 'file', message: 'CSV-filen får ha högst 50 kolumner.' });
-  if (headers.some((value) => !value || value.length > 160)) errors.push({ row: 1, field: 'file', message: 'Varje kolumn behöver en rubrik med högst 160 tecken.' });
-  if (new Set(headers.map(normalizeHeader)).size !== headers.length) errors.push({ row: 1, field: 'file', message: 'Kolumnrubrikerna måste vara unika.' });
-  const rows = data.slice(1).map((cells, index) => ({ rowNumber: index + 2, cells }));
+  const source = text.replace(/^\uFEFF/, '');
+  const options = { header: false, delimitersToGuess: [',', ';'], dynamicTyping: false };
+  // Guess before parsing physical lines so blank records cannot change the delimiter.
+  const detected = Papa.parse(source, { ...options, preview: 1, skipEmptyLines: 'greedy' });
+  const delimiter = detected.meta.delimiter;
+  const formatMessage = 'CSV-formatet är ogiltigt. Kontrollera avgränsare och citattecken.';
+  if (detected.errors.some(error => error.type === 'Delimiter')) errors.push({row:null,field:'file',message:formatMessage});
+  /** @type {ParsedStockCsv['rows']} */
+  const records = [];
+  let start = 1, previous = 0;
+  Papa.parse(source, { ...options, delimiter, skipEmptyLines: false, step({data, meta, errors: parseErrors}, parser) {
+    const cells = /** @type {string[]} */ (data);
+    if (parseErrors.length) errors.push({row:start,field:'file',message:formatMessage});
+    if (cells.some(cell => cell.trim())) records.push({rowNumber:start, cells});
+    if (records.length > MAX_IMPORT_ROWS + 1) { parser.abort(); return; }
+    // Papa's cursor includes quoted line breaks and the record terminator.
+    start += source.slice(previous, meta.cursor).match(/\r\n|\r|\n/g)?.length ?? 0;
+    previous = meta.cursor;
+  }});
+  const header = records.shift();
+  const headerLine = header?.rowNumber ?? 1;
+  const headers = (header?.cells ?? []).map(value => value.trim());
+  if (!headers.length || headers.every((value) => !value)) errors.push({ row: headerLine, field: 'file', message: 'Filen behöver en rubrikrad.' });
+  if (headers.length > 50) errors.push({ row: headerLine, field: 'file', message: 'CSV-filen får ha högst 50 kolumner.' });
+  if (headers.some((value) => !value || value.length > 160)) errors.push({ row: headerLine, field: 'file', message: 'Varje kolumn behöver en rubrik med högst 160 tecken.' });
+  if (new Set(headers.map(normalizeHeader)).size !== headers.length) errors.push({ row: headerLine, field: 'file', message: 'Kolumnrubrikerna måste vara unika.' });
+  const rows = records;
   if (!rows.length) errors.push({ row: null, field: 'file', message: 'Filen innehåller inga bilar.' });
   if (rows.length > MAX_IMPORT_ROWS) errors.push({ row: null, field: 'file', message: 'Importera högst 500 bilar åt gången.' });
   for (const row of rows) if (row.cells.length !== headers.length) errors.push({ row: row.rowNumber, field: 'file', message: 'Raden har ett annat antal kolumner än rubrikraden.' });
-  return { headers, rows, errors, delimiter: parsed.meta.delimiter };
+  return { headers, rows, errors, delimiter };
+}
+
+/** @param {string[]} headers @param {{key:string,aliases:string[]}} field */
+function matchingColumns(headers, field) {
+  const aliases = new Set([normalizeHeader(field.key), ...field.aliases]);
+  return headers.flatMap((header, index) => aliases.has(normalizeHeader(header)) ? [index] : []);
+}
+
+/** @param {string[]} headers */
+export function ambiguousPriceColumns(headers) {
+  return STOCK_FIELDS.filter(field => field.key === 'asking_price' || field.key === 'purchase_price')
+    .map(field => ({field, columns: matchingColumns(headers, field)}))
+    .filter(({columns}) => columns.length > 1);
 }
 
 /** @param {string[]} headers @returns {StockMapping} */
 export function suggestStockMapping(headers) {
-  const normalized = headers.map(normalizeHeader);
-  return Object.fromEntries(STOCK_FIELDS.map((field) => [field.key, normalized.findIndex((header) => [normalizeHeader(field.key), ...field.aliases].includes(header))]));
+  return Object.fromEntries(STOCK_FIELDS.map((field) => {
+    const matches = matchingColumns(headers, field);
+    return [field.key, matches.length === 1 ? matches[0] : -1];
+  }));
 }
 
 /** @param {string} value @param {boolean} [allowZero] */
 export function stockMoneyToOre(value, allowZero = true) {
-  const trimmed = value.trim();
-  // Space grouping is accepted only in groups of three. Dots are decimal separators.
-  if (!/^(?:\d{1,10}|\d{1,3}(?:[ \u00A0\u202F]\d{3}){1,3})(?:[.,]\d{1,2})?$/.test(trimmed)) throw new Error('Ange kronor med högst två decimaler, utan valuta eller tusentalskomma.');
-  const normalized = trimmed.replace(/[ \u00A0\u202F]/g, '').replace(',', '.');
+  const normalized = normalizeKronor(value);
+  if (!normalized) throw new Error('Ange kronor med högst två decimaler, utan valuta eller tusentalskomma.');
   const [whole, fraction = ''] = normalized.split('.');
   if (whole.length > 10) throw new Error('Beloppet får vara högst 9 999 999 999,99 kr.');
   const ore = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
@@ -84,6 +116,13 @@ export function validateStockRows(parsed, mapping, existingRegistrations = [], c
     const column = mapping?.[field.key];
     if (!Number.isInteger(column) || column < 0 || column >= parsed.headers.length) issues.push({ row: null, field: field.key, message: `Välj kolumn för ${field.label.toLowerCase()}.` });
     else selected.push(column);
+  }
+  // Reject mappings from older clients which selected the first price automatically.
+  for (const {field} of ambiguousPriceColumns(parsed.headers)) {
+    const index = mapping?.[field.key];
+    if (index >= 0 && mapping['confirmed_' + field.key] !== index) {
+      issues.push({row: null, field: field.key, message: 'Välj aktivt vilken priskolumn som ska användas.'});
+    }
   }
   if (new Set(selected).size !== selected.length) issues.push({ row: null, field: 'mapping', message: 'Varje kolumn får användas till ett fält.' });
   /** @type {NormalizedStockRow[]} */
@@ -112,7 +151,7 @@ export function validateStockRows(parsed, mapping, existingRegistrations = [], c
             if (value.length > 160 || /[\u0000-\u001F\u007F]/.test(value)) throw new Error('Ange högst 160 tecken utan radbrytning eller kontrolltecken.');
             values[field.key] = value; break;
           case 'model_year': values.model_year = integer(value, 1900, Math.min(2100, currentYear + 2)); break;
-          case 'mileage_km': values.mileage_km = integer(value, 0, 3000000); break;
+          case 'mileage_km': values.mileage_km = integer(value, 0, 2000000); break;
           case 'purchase_price': values.purchase_price_ore = stockMoneyToOre(value); break;
           case 'asking_price': values.asking_price_ore = stockMoneyToOre(value, false); break;
           case 'fuel': case 'gearbox': case 'vat_scheme': {

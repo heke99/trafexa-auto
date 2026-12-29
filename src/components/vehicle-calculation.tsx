@@ -41,7 +41,7 @@ function CalculationPanel({ item, costs, canEdit, demo, onDenied, onBusyChange, 
     setLoading(true); if(!reconcile)erase(); setError('');
     try {
       if (demo) {
-        const next: VehicleCalculationSource = { companyId: '00000000-0000-4000-8000-000000000001', stockItemId: item.id, version: '1', purchaseGrossOre: demoOre(item.purchase_price_ore), saleGrossOre: demoOre(item.asking_price_ore), vatScheme: 'unknown', purchaseVatOre: null, vatBasisConfirmed: false,
+        const next: VehicleCalculationSource = { companyId: '00000000-0000-4000-8000-000000000001', stockItemId: item.id, version: '1', purchaseGrossOre: demoOre(item.purchase_price_ore), saleGrossOre: demoOre(item.asking_price_ore), vatScheme: item.vat_scheme==='standard'||item.vat_scheme==='vmb'?item.vat_scheme:'unknown', purchaseVatOre: null, vatBasisConfirmed: false,
           costs: costs.map(cost => ({ id: cost.id, description: cost.description, grossOre: demoOre(cost.amount_ore), deductibleVatOre: null })) };
         if (generation.current === scope) accept(next);
       } else {
@@ -89,7 +89,7 @@ function CalculationPanel({ item, costs, canEdit, demo, onDenied, onBusyChange, 
       {calculation.outputVatOre !== null && <div><dt>{source.vatScheme === 'vmb' ? 'Beräknad moms på positiv VMB-marginal' : 'Utgående moms, 25 %'}</dt><dd>{formatOre(calculation.outputVatOre)}</dd></div>}
       {calculation.netResultOre !== null && <div><dt>Kalkylresultat efter moms</dt><dd>{formatOre(calculation.netResultOre)}</dd></div>}</dl>
       <p className="muted">Skillnaden före momshantering = försäljningspris − inköp − kostnader, alla inklusive moms.</p>
-      {calculation.netResultOre === null && <p role="status">Resultat efter moms visas när momsmodellen och avdragsunderlagen har bekräftats. Tomma avdragsfält betyder att underlag saknas; 0 betyder bekräftat utan avdrag.</p>}
+      {calculation.netResultOre === null && <p role="status">Resultat efter moms visas när underlagen har bekräftats. Tomma avdragsfält betyder att underlag saknas. 0 betyder bekräftat utan avdrag.</p>}
       {source.vatScheme === 'vmb' && <p className="muted">Individuell VMB räknas på positiv skillnad mellan försäljningspris och fordonsinköp. Reparationer och andra kostnader minskar inte VMB-marginalen.</p>}
       {!demo && canEdit && source.vatScheme !== 'unknown' && <form className="workspace-form" onSubmit={event => { event.preventDefault(); save(); }}>
         {source.vatScheme === 'standard' && <label>Avdragsgill inköpsmoms enligt underlag, kr<input type="text" inputMode="decimal" value={purchaseVat} disabled={pending} onChange={event => setPurchaseVat(event.target.value)} maxLength={24}/></label>}
@@ -101,7 +101,7 @@ function CalculationPanel({ item, costs, canEdit, demo, onDenied, onBusyChange, 
     </>}
     {unknown?<><p role="status">Sparandets resultat är obekräftat. De granskade momsuppgifterna behålls. En kontroll läser aktuellt underlag och skickar ingen ny ändring.</p><button className="button button-outline" type="button" disabled={pending||loading} onClick={()=>void load(++generation.current,true)}>Kontrollera sparandet</button></>:null}
     {!demo&&!unknown && <button className="text-link" type="button" disabled={pending || loading} onClick={() => { void load(++generation.current); }}>Läs in kalkylen igen</button>}
-    {demo && <p className="muted">Demonstration i läsläge. Ingen moms har antagits för exempelunderlaget.</p>}
+    {demo && source && <p className="muted">Demonstration i läsläge. {source.vatScheme==='standard'?'Vanlig moms. Avdragsunderlag saknas.':source.vatScheme==='vmb'?'VMB. Underlag för tillämpning saknas.':'Momsmodell saknas.'}</p>}
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
     <p className="muted"><a href={VMB_SOURCE} target="_blank" rel="noreferrer">Skatteverkets regler för VMB</a> · <a href={NORMAL_SOURCE} target="_blank" rel="noreferrer">Bilar och moms</a></p>
   </section>;

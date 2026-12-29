@@ -39,19 +39,22 @@ function ContactPanel({ companyId, customerId, canEdit, demo = false, onAccessDe
   const retries = useRef(new Map<string, string>());
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const sequence = useRef(0);
-  function deny() { createPayload.current = null; updatePayload.current = null; uncertain.current = null; setUnknown(null); setContacts([]); setCursor(null); setBlocked(true); setReview(null); setSummary(''); retries.current.clear(); onAccessDenied?.(); }
+  function deny() { createPayload.current = null; updatePayload.current = null; uncertain.current = null; setUnknown(null); setContacts([]); setCursor(null); setBlocked(true); setReview(null); setSummary('');setReason('');setFollowUpOn('');setContactOn('');setToday('');setMessage(''); retries.current.clear(); onAccessDenied?.(); }
   async function load(older = false): Promise<boolean> {
     const token = ++sequence.current;
     setLoading(true);
     try {
       const result = await listCustomerContactsAction({ companyId, customerId, ...(older && cursor ? { pageKey: cursor } : {}) });
       if (!alive.current || token !== sequence.current) return false;
-      if (!result.ok) { setContacts([]); setCursor(null); setReview(null); setBlocked(true); if (result.code === 'access_denied' || result.code === 'unauthenticated') deny(); setError(result.message); return false; }
+      if (!result.ok) { if(!older){setContacts([]);setCursor(null);} setReview(null); setBlocked(true); if (result.code === 'access_denied' || result.code === 'unauthenticated') deny(); setError(result.message); return false; }
+      if(result.companyId!==companyId||result.contacts.some(row=>row.companyId!==companyId||row.customerId!==customerId)){
+        deny();setError('Kundens kontaktlogg kunde inte verifieras.');return false;
+      }
       setBlocked(false); setError(''); setToday(result.businessDate); setContactOn(current => current || result.businessDate);
       setContacts(current => older ? [...current, ...result.contacts].filter((row, index, all) => all.findIndex(other => other.id === row.id) === index) : result.contacts);
       setCursor(result.nextPageKey);
       return true;
-    } catch { if (alive.current && token === sequence.current) { setContacts([]); setCursor(null); setBlocked(true); setReview(null); setError('Kontaktloggen kunde inte hämtas. Försök igen.'); } return false; }
+    } catch { if (alive.current && token === sequence.current) { if(!older){setContacts([]); setCursor(null);} setBlocked(true); setReview(null); setError('Kontaktloggen kunde inte hämtas. Försök igen.'); } return false; }
     finally { if (alive.current && token === sequence.current) setLoading(false); }
   }
   useEffect(() => { alive.current = true; if (!demo) void load(); return () => { alive.current = false; sequence.current++; busyCallback.current?.(false); }; }, []); // Component key isolates every access scope.
@@ -114,14 +117,14 @@ function ContactPanel({ companyId, customerId, canEdit, demo = false, onAccessDe
       <label htmlFor={`${prefix}-follow`}>Uppföljningsdatum (valfritt)</label><input id={`${prefix}-follow`} type="date" min={contactOn || undefined} value={followUpOn} onChange={event => setFollowUpOn(event.target.value)} disabled={busy || unknown !== null} />
       <button className="button button-green" disabled={busy || loading || unknown === 'update'}>Spara kontakt</button>
     </form> : null}
-    {!loading && !contacts.length ? <p className="muted">Inga kontakter att visa.</p> : null}
+    {!loading && !blocked && !error && !contacts.length ? <p className="muted">Inga kontakter att visa.</p> : null}
     <ol style={{ paddingLeft: 20 }}>{contacts.map(contact => <li key={contact.id} style={{ marginBlock: 18, overflowWrap: 'anywhere' }}>
       <strong>{kinds[contact.kind]} · {displayDate(contact.contactOn)}</strong><span className="muted"> · {contact.actorLabel}</span><p style={{ whiteSpace: 'pre-wrap' }}>{contact.summary}</p>
       {contact.followUpOn ? <p>Uppföljning: {displayDate(contact.followUpOn)} · {contact.followUpStatus === 'pending' ? 'Planerad' : contact.followUpStatus === 'done' ? 'Klar' : 'Avbruten'}</p> : null}
       {contact.followUpOn && contact.followUpStatus === 'pending' && canEdit && !demo && !blocked ? <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}><button type="button" className="button button-outline" disabled={busy || unknown !== null} onClick={() => { setReason(''); setReview({ contact, status: 'done' }); }}>Markera klar</button><button type="button" className="button button-outline" disabled={busy || unknown !== null} onClick={() => { setReason(''); setReview({ contact, status: 'cancelled' }); }}>Avbryt uppföljning</button></div> : null}
     </li>)}</ol>
     {review ? <div className="inline-note" role="region" aria-label="Granska uppföljningen"><h4 ref={reviewHeading} tabIndex={-1}>Granska uppföljningen</h4><p>{review.contact.summary}</p><p>{review.status === 'done' ? 'Markera denna uppföljning som klar?' : 'Avbryt denna uppföljning?'}</p><label htmlFor={`${prefix}-reason`}>Anledning till ändringen</label><input id={`${prefix}-reason`} required minLength={2} maxLength={500} value={reason} disabled={busy || unknown !== null} onChange={event => setReason(event.target.value)} /><div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}><button className="button button-green" disabled={busy || unknown === 'create' || reason.trim().length < 2} onClick={() => void confirm()}>Bekräfta {review.status === 'done' ? 'klar' : 'avbrott'}</button><button className="button button-outline" disabled={busy || unknown !== null} onClick={() => setReview(null)}>Tillbaka</button></div></div> : null}
-    {!demo ? <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}><button type="button" className="button button-outline" disabled={busy || loading || unknown !== null} onClick={() => void load()}>Uppdatera kontaktloggen</button>{cursor && !blocked ? <button className="button button-outline" disabled={busy || loading || unknown !== null} onClick={() => void load(true)}>Visa äldre kontakter</button> : null}</div> : null}
+    {!demo ? <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}><button type="button" className="button button-outline" disabled={busy || loading || unknown !== null} onClick={() => void load()}>Uppdatera kontaktloggen</button>{cursor ? <button className="button button-outline" disabled={busy || loading || unknown !== null} onClick={() => void load(true)}>Visa äldre kontakter</button> : null}</div> : null}
   </section>;
 }
 
@@ -141,10 +144,16 @@ function FollowupPanel({ companyId, demo = false, onSelectCustomer, refreshToken
     try {
       const result = await listCustomerFollowUpsAction({ companyId, filter, ...(older && cursor ? { pageKey: cursor } : {}) });
       if (!alive.current || token !== sequence.current) return;
-      if (!result.ok) { setContacts([]); setCursor(null); setError(result.message); return; }
+      if (!result.ok) {
+        if(!older||result.code==='access_denied'||result.code==='unauthenticated'){setContacts([]);setCursor(null);setDate('');}
+        setError(result.message);return;
+      }
+      if(result.companyId!==companyId||result.contacts.some(row=>row.companyId!==companyId)){
+        setContacts([]);setCursor(null);setDate('');setError('Uppföljningarnas företag kunde inte verifieras.');return;
+      }
       setError(''); setDate(result.businessDate); setCursor(result.nextPageKey);
       setContacts(current => older ? [...current, ...result.contacts].filter((row, index, all) => all.findIndex(other => other.id === row.id) === index) : result.contacts);
-    } catch { if (alive.current && token === sequence.current) { setContacts([]); setCursor(null); setError('Uppföljningarna kunde inte hämtas.'); } }
+    } catch { if (alive.current && token === sequence.current) { if(!older){setContacts([]); setCursor(null);setDate('');} setError('Uppföljningarna kunde inte hämtas.'); } }
     finally { if (alive.current && token === sequence.current) setLoading(false); }
   }
   useEffect(() => { alive.current = true; setContacts([]); setCursor(null); if (!demo) void load(); return () => { alive.current = false; sequence.current++; }; }, [filter, refreshToken]);
@@ -152,7 +161,7 @@ function FollowupPanel({ companyId, demo = false, onSelectCustomer, refreshToken
     {demo ? <p className="inline-note">Demoläge · uppföljningar visas för ditt inloggade företagskonto.</p> : <label>Visa uppföljningar <select value={filter} disabled={loading} onChange={event => setFilter(event.target.value as typeof filter)}><option value="due">Förfallna och idag</option><option value="upcoming">Kommande</option><option value="all">Alla planerade</option></select></label>}
     {error ? <p role="alert">{error}</p> : null}{loading ? <p role="status">Hämtar uppföljningar…</p> : null}
     <ul style={{ paddingLeft: 20 }}>{contacts.map(contact => <li key={contact.id} style={{ marginBlock: 16, overflowWrap: 'anywhere' }}><strong>{contact.customerName} · {contact.followUpOn ? displayDate(contact.followUpOn) : ''}</strong><p>{contact.summary}</p>{onSelectCustomer ? <button className="button button-outline" onClick={() => onSelectCustomer({ id: contact.customerId, name: contact.customerName || 'Kund' })}>Öppna kund</button> : null}</li>)}</ul>
-    {!loading && !contacts.length ? <p className="muted">Inga uppföljningar att visa.</p> : null}
+    {!loading && !demo && !error && !!date && !contacts.length ? <p className="muted">Inga uppföljningar att visa.</p> : null}
     {!demo ? <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}><button className="button button-outline" disabled={loading} onClick={() => void load()}>Uppdatera uppföljningar</button>{cursor ? <button className="button button-outline" disabled={loading} onClick={() => void load(true)}>Visa fler uppföljningar</button> : null}</div> : null}
   </section>;
 }

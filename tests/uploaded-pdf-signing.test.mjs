@@ -65,3 +65,10 @@ test('expired completion link is reported separately while signed original and q
  assert.ok(source.archive);
  assert.equal(await count(h,'uploaded_pdf_signatures'),2);
 });
+
+test('invalid list request never asks for approval of an unseen PDF',async t=>{
+ const h=await fixture(t);
+ const result=await h.actions.listUploadedPdfAction({companyId:C,dealId:'demo-d1'});
+ assert.equal(result.ok,false);assert.equal(result.code,'invalid_input');
+ assert.match(result.message,/PDF-listan/);assert.doesNotMatch(result.message,/granskat|bekräfta/);
+});

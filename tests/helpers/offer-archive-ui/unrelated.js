@@ -40,3 +40,7 @@ export const DealArchiveControl=()=>null;
 export const PdfTemplateWorkspace=()=>null;
 
 export const FinanceHistory=()=>null;
+export function CustomerProfile({companyId,customerId,canEdit}) {
+ if(!window.fixture?.crmOutside)return null;
+ return React.createElement('section',{'aria-label':'Kundkortsfixture','data-company':companyId,'data-customer':customerId,'data-can-edit':String(canEdit)});
+}

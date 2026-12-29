@@ -66,6 +66,14 @@ export async function createOfferVersionAction(form: FormData): Promise<OfferCre
     const db=ctx.db as unknown as SupabaseClient<OfferDatabase>;
     const {data,error}=expectedOfferVersion===null?await db.rpc('create_offer_version',{company,deal,submission,terms,valid_until:validUntil,gross_confirmed:true}):await db.rpc('create_offer_version_with_trade_in',{company,deal,submission,terms,valid_until:validUntil,gross_confirmed:true,trade_in_id:tradeInId,expected_trade_in_version:expectedTradeInVersion,expected_offer_version:expectedOfferVersion,expected_sale_price_ore:expectedSalePriceOre!});
     if (error) {
+      if (error.code === '22023' && error.message === 'Unsupported offer PDF character') {
+        const match = /^([a-zåäö .-]{2,45}) U\+([0-9A-F]{1,6})$/u.exec(error.details ?? '');
+        const point = match && parseInt(match[2],16);
+        const reason = match && point && point <= 0x10ffff
+          ? `Tecknet ”${String.fromCodePoint(point)}” (U+${match[2]}) i ${match[1]} saknar stöd i offertens PDF.`
+          : 'Ett tecken saknar stöd i offertens PDF.';
+        return {ok:false, code:'invalid_input', message:`${reason} Rätta uppgiften och försök igen. Ingen version har sparats.`};
+      }
       const message = error.code === '40001' ? 'Offerten, affärspriset eller inbytesunderlaget har ändrats. Uppdatera underlaget; en accepterad offert kräver separat överenskommelse.' : error.code === '42501' ? 'Du har inte behörighet att skapa offertversionen.' : error.code === '22023' ? 'Kontrollera att datumet är inom 90 dagar och uppgifterna är giltiga. Ett inbyte måste ha granskad, känd skuld innan det kan ingå i kundofferten. Använd samma underlag vid återförsök.' : error.code === 'P0002' ? 'Affären är inte tillgänglig i det aktiva företaget.' : 'Offertversionen kunde inte bekräftas. Försök igen med samma underlag.';
       return { ok: false,code:error.code==='40001'?'conflict':error.code==='42501'?'access_denied':error.code==='22023'?'invalid_input':'unavailable', message };
     }

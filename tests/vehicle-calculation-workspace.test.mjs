@@ -10,7 +10,9 @@ const totals={companyId:COMPANY,activeStockCount:'900',availableStockCount:'750'
 const stock=Array.from({length:501},(_,index)=>({id:`20000000-0000-4000-8000-${String(index+1).padStart(12,'0')}`,company_id:COMPANY,status:'available',acquired_on:'2026-10-13',purchase_price_ore:10000,asking_price_ore:20000,vat_scheme:'unknown',vehicles:{id:`30000000-0000-4000-8000-${String(index+1).padStart(12,'0')}`,company_id:COMPANY,make:'Fixture',model:'Vehicle',registration_number:`FIX${index}`,model_year:2020,mileage_km:0,fuel:'petrol',gearbox:'automatic'}}));
 async function harness({data=totals,error=null}={}) {
  const calls=[];
- const db={rpc:async(name,args)=>{calls.push({name,args});return name==='get_workspace_inventory'?{data:{companyId:COMPANY,actorId:USER,role:'owner',rows:stock.slice(0,500)},error:null}:{data,error};},from(table){const query={select(){assert.notEqual(table,'stock_items','SSR must use the authorized stock projection RPC');return query;},eq(key,value){assert.equal(value,COMPANY);return query;},order(){return query;},limit(){return query;},then(resolve,reject){return Promise.resolve({data:[],error:null}).then(resolve,reject);}};return query;}};
+ const db={rpc:async(name,args)=>{calls.push({name,args});if(name==='dealer_register_page')return {data:{companyId:COMPANY,actorId:USER,role:'owner',kind:'deals',options:false,
+   rows:[],totalCount:700,filteredCount:args.p_status==='draft'?190:510,counts:{all:700,draft:190,reserved:510,cancelled:0,completed:0,archived:0},nextCursor:null},error:null};
+   return name==='get_dashboard_inventory'?{data:{companyId:COMPANY,actorId:USER,role:'owner',rows:stock.slice(0,5)},error:null}:{data,error};},from(table){const query={select(){assert.notEqual(table,'stock_items','SSR must use the authorized stock projection RPC');return query;},eq(key,value){assert.equal(value,COMPANY);return query;},order(){return query;},limit(){return query;},then(resolve,reject){return Promise.resolve({data:[],error:null}).then(resolve,reject);}};return query;}};
  const loader=await createSourceLoader({'./company-context':{getCompanySession:async()=>({db,user:{id:USER,email:'fixture@example.test'},membership,memberships:[membership]})},
   '@/lib/crm/context':{requireCrmContext:async()=>({db,companyId:COMPANY,userId:USER,role:'owner'})},'@/lib/account-access/context':{requireApprovedAccountAccess:async()=>({userId:USER})},
   'next/dynamic':loader=>function DynamicSlot(props){return loader.toString().includes('advertising-workspace')?createElement('section',{'data-advertising-company':props.companyId,'data-advertising-role':props.role,'data-demo':String(props.demo)}):null;},
@@ -19,10 +21,10 @@ async function harness({data=totals,error=null}={}) {
  });
  return {calls,loader,workspace:loader.load('./src/lib/data/workspace.ts'),DealerWorkspace:loader.load('./src/components/dealer-workspace.tsx').DealerWorkspace};
 }
-test('real snapshot includes typed full-company RPC totals while table samples remain capped at500',async()=>{
+test('real snapshot includes typed full-company RPC totals while table samples remain capped at five',async()=>{
  const {workspace,calls}=await harness();const snapshot=await workspace.getWorkspaceSnapshot();
- assert.equal(snapshot.inventory.length,500);assert.deepEqual(snapshot.dashboardTotals,totals);
- assert.deepEqual(calls.slice(0,2),[{name:'get_workspace_inventory',args:{p_company_id:COMPANY}},{name:'inventory_dashboard_totals',args:{p_company_id:COMPANY}}]);
+ assert.equal(snapshot.inventory.length,5);assert.deepEqual(snapshot.dashboardTotals,totals);
+ assert.deepEqual(calls.slice(0,2),[{name:'get_dashboard_inventory',args:{p_company_id:COMPANY}},{name:'inventory_dashboard_totals',args:{p_company_id:COMPANY}}]);
  assert.deepEqual(calls.slice(2).map(call=>[call.name,call.args.p_status]),[['dealer_register_page','draft'],['dealer_register_page','reserved']]);
 });
 test('actual live dashboard renders authoritative counts and exact ore instead of sampled rows',async()=>{

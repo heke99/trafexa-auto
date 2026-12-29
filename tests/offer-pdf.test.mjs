@@ -124,7 +124,7 @@ test('exact öre formatting, immutable-schema validation and VAT arithmetic reje
     (value) => { value.valid_until = '2026-02-30'; },
     (value) => { value.currency = 'EUR'; },
   ]) { const value = snapshot(); mutate(value); assert.throws(() => parseOfferSnapshot(value)); }
-  const source = snapshot(); source.customer.name = '漢字';
+  const source = snapshot(); source.customer.name = 'Åsa 🚗';
   await assert.rejects(generateOfferPdf(source, id), /tecken.*inte stöder/);
 });
 
@@ -132,15 +132,15 @@ test('customer-visible trade-in PDF preserves Swedish glyphs and exact value, de
   const source = withTradeIn();
   const text = (await extract(await generateOfferPdf(source, id), context)).replace(/\s+/g, ' ');
   if (!text) return;
-  for (const expected of ['Inbytesfordon', 'Škoda Öresund Åäö', 'INB123', 'Inbytesunderlag version 3', 'Inbytesvärde: 100 000,29 SEK', 'Bekräftad skuld: 25 000,01 SEK', 'Inbytets nettovärde efter skuld: 75 000,28 SEK', 'Belopp att betala: 124 000,01 SEK', 'Totalpris inklusive eventuell moms: 199 000,29 SEK', 'Moms: 39 800,06 SEK']) assert.ok(text.includes(expected), expected);
+  for (const expected of ['Inbytesfordon', 'Škoda Öresund Åäö', 'INB123', 'Inbytesunderlag version 3', 'Inbytesvärde: 100 000,29 SEK', 'Skuld enligt inbytesunderlaget: 25 000,01 SEK', 'inte verifierad hos kreditgivaren', 'Inbytets nettovärde efter skuld: 75 000,28 SEK', 'Belopp att betala: 124 000,01 SEK', 'Totalpris inklusive eventuell moms: 199 000,29 SEK', 'Moms: 39 800,06 SEK']) assert.ok(text.includes(expected), expected);
   assert.ok(!text.includes(source.trade_in.id));
 });
 
 test('zero confirmed debt and signed negative payment or net value render without rounding or losing the sign', async (context) => {
   for (const [trade,expected] of [
-    [{ value_ore: '19900030', debt_ore: '0', net_trade_in_ore: '19900030', amount_to_pay_ore: '-1' }, ['Bekräftad skuld: 0,00 SEK', 'Belopp att betala: -0,01 SEK', 'överskott till kunden']],
+    [{ value_ore: '19900030', debt_ore: '0', net_trade_in_ore: '19900030', amount_to_pay_ore: '-1' }, ['Skuld enligt inbytesunderlaget: 0,00 SEK', 'Belopp att betala: -0,01 SEK', 'överskott till kunden']],
     [{ value_ore: '1', debt_ore: '2', net_trade_in_ore: '-1', amount_to_pay_ore: '19900030' }, ['Inbytets nettovärde efter skuld: -0,01 SEK', 'Belopp att betala: 199 000,30 SEK']],
-    [{ value_ore: '19900029', debt_ore: '0', net_trade_in_ore: '19900029', amount_to_pay_ore: '0' }, ['Bekräftad skuld: 0,00 SEK', 'Belopp att betala: 0,00 SEK']],
+    [{ value_ore: '19900029', debt_ore: '0', net_trade_in_ore: '19900029', amount_to_pay_ore: '0' }, ['Skuld enligt inbytesunderlaget: 0,00 SEK', 'Belopp att betala: 0,00 SEK']],
   ]) {
     const text = (await extract(await generateOfferPdf(withTradeIn(trade), id), context)).replace(/\s+/g, ' ');
     if (!text) return;
@@ -199,4 +199,32 @@ test('large exact trade-in arithmetic and immutable stored PDF ignore later prop
   current.trade_in.value_ore = '9'; current.trade_in.model = 'Senare ändrad bil'; current.trade_in.debt_ore = '0';
   const after = await generateOfferPdf(stored, id);
   assert.deepEqual(after, before);
+});
+
+test('offer PDF preserves mixed Swedish and Chinese names in the same line', async (context) => {
+  const source = snapshot();
+  source.customer.name = 'Åsa Öberg 李明 漢字';
+  const text = await extract(await generateOfferPdf(source, id), context);
+  if (text) assert.match(text, /Åsa Öberg\s*李明\s*漢字/);
+});
+
+test('historical unsupported offer stays readable as private plain text without rewriting the frozen snapshot',async()=>{
+  const {createSourceLoader}=await import('./helpers/source-loader.mjs');
+  const source=snapshot();
+  source.terms='Originalvillkor 🚗';
+  source.customer.notes='Ring vid lunch';
+  const original=structuredClone(source);
+  const loader=await createSourceLoader({
+    '@/lib/data/company-context':{getActiveCompanyContext:async()=>({company:source.company.id,db:{
+      from(){return this;},select(){return this;},eq(){return this;},
+      async maybeSingle(){return {data:{company_id:source.company.id,id,deal_id:source.deal_id,version:source.version,snapshot:source}};},
+    }})},
+  });
+  const result=await loader.load('src/app/api/offers/[offerId]/pdf/route.ts').GET(new Request('https://fixture.invalid'),{params:Promise.resolve({offerId:id})});
+  assert.equal(result.status,422);
+  assert.match(result.headers.get('Content-Type'),/^text\/plain/);
+  assert.match(result.headers.get('Cache-Control'),/no-store/);
+  const text=await result.text();
+  assert.match(text,/Originalvillkor 🚗/);assert.doesNotMatch(text,/Ring vid lunch/);
+  assert.deepEqual(original,source);
 });

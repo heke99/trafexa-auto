@@ -22,7 +22,10 @@ const snapshot:WorkspaceSnapshot={
     {id:'demo-cost3',stock_item_id:'demo-v2',category:'inspection',description:'Fiktiv besiktningskostnad',amount_ore:125000,incurred_on:'2026-10-03',created_at:'2026-10-03T12:00:00Z'},
   ],
   customers:[{id:'demo-c1',name:'Exempelkund Anna',email:'anna@exempel.invalid',phone:null,kind:'person',address:null,notes:null,created_at:'2026-10-07'},{id:'demo-c2',name:'Exempelkund Johan',email:'johan@exempel.invalid',phone:null,kind:'person',address:null,notes:null,created_at:'2026-10-06'},{id:'demo-c3',name:'Exempel Företag AB',email:'foretag@exempel.invalid',phone:null,kind:'business',address:null,notes:null,created_at:'2026-10-03'}],
-  deals:[{id:'demo-d1',customer_id:'demo-c1',stock_item_id:'demo-v2',sale_price_ore:26900000,status:'reserved',created_at:'2026-10-07'},{id:'demo-d2',customer_id:'demo-c2',stock_item_id:'demo-v1',sale_price_ore:28900000,status:'draft',created_at:'2026-10-06'},{id:'demo-d3',customer_id:'demo-c3',stock_item_id:'demo-v3',sale_price_ore:22900000,status:'draft',created_at:'2026-10-05'}],
+  deals:[{id:'demo-d1',customer_id:'demo-c1',stock_item_id:'demo-v2',sale_price_ore:26900000,status:'reserved',created_at:'2026-10-07'},{id:'demo-d2',customer_id:'demo-c2',stock_item_id:'demo-v1',sale_price_ore:28900000,status:'draft',created_at:'2026-10-06'},{id:'demo-d3',customer_id:'demo-c3',stock_item_id:'demo-v3',sale_price_ore:22900000,status:'draft',created_at:'2026-10-05'}].map(deal=>({
+    ...deal,createdBy:{id:'demo-user',name:'Alex Exempel'},
+    contractProgress:{status:'none' as const,source:null,companySigned:false,customerSigned:false,signedAt:null,invitationStatus:'none' as const}
+  })),
   finance_applications:[{id:'demo-f1',product:'stock',requested_amount_ore:50000000,deposit_ore:0,term_months:null,status:'intake',note:'Fiktiv förfrågan om finansiering av fordonslager.',deal_id:null,created_at:'2026-10-07'}],
   documents:[],activities:[],finance_partners:[],dealer_approvals:[],integrations:[],
 };
