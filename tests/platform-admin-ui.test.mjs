@@ -1043,7 +1043,11 @@ test('account review cancellation restores keyboard focus to the exact original 
  try{
   await page.getByRole('button',{name:'Konton',exact:true}).click();
   const trigger=page.getByRole('button',{name:'Granska konto second@example.test',exact:true});
-  await trigger.focus();await page.keyboard.press('Enter');
+  // The account row can render while the list transition still disables its controls.
+  await expect(trigger).toBeEnabled();
+  await trigger.focus();
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(page.getByRole('heading',{name:'Granska kontoåtkomst',exact:true})).toBeFocused();
   await page.getByRole('button',{name:'Avbryt kontobeslut',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Granska kontoåtkomst',exact:true})).toHaveCount(0);
