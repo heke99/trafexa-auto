@@ -6,7 +6,7 @@ import { archiveContractAction, getContractArchiveAction } from '@/lib/data/cont
 import type { ContractArchive as ArchivedContract, ContractArchiveResult } from '@/lib/contracts/archive-types';
 import type { ContractSigning } from '@/lib/contracts/signing-types';
 
-type Props = { signing: ContractSigning; companyId?: string; userId: string; role?: string };
+type Props = { signing: ContractSigning; companyId?: string; userId: string; role?: string; onBusyChange?: (busy: boolean) => void };
 type ReadState = { phase: 'idle' | 'loading' | 'ready' | 'unverified'; archive: ArchivedContract | null };
 const sameId = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
 const denied = (code: string) => ['unauthenticated', 'access_denied', 'source_invalid'].includes(code);
@@ -18,7 +18,7 @@ export function ContractArchive(props: Props) {
   return <ArchivePanel key={key} {...props} />;
 }
 
-function ArchivePanel({ signing, companyId, userId, role }: Props) {
+function ArchivePanel({ signing, companyId, userId, role, onBusyChange }: Props) {
   const confirmationId = useId();
   const [read, setRead] = useState<ReadState>({ phase: 'idle', archive: null });
   const [readError, setReadError] = useState('');
@@ -47,6 +47,12 @@ function ArchivePanel({ signing, companyId, userId, role }: Props) {
     alive.current = true;
     return () => { alive.current = false; sequence.current++; packageAbort.current?.abort(); };
   }, []);
+
+  useEffect(() => {
+    if (!busy || !onBusyChange) return;
+    onBusyChange(true);
+    return () => onBusyChange(false);
+  }, [busy, onBusyChange]);
 
   function matches(result: Extract<ContractArchiveResult, { ok: true }>) {
     if (!sameId(result.companyId, signing.companyId) || !sameId(result.signingId, signing.id) || !sameId(result.actorId, userId) || result.role !== expectedRole) return false;

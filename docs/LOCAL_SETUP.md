@@ -17,6 +17,8 @@ npm run dev
 
 Kommandot skriver `.env.local` med lokala nycklar och separata slumpmässiga PDF-länkhemligheter endast om filen saknas; befintlig fil bevaras. Nycklar skrivs inte till loggen. Öppna `http://localhost:3000/login`, logga in med fixturen och kontrollera `/admin`. För nya syntetiska handlare används webbansökan och superadminflödet; öppna inte vanlig registrering.
 
+För originalarkivet och offertarkivet tillåts HTTP bara på `http://127.0.0.1:54321` och `http://localhost:54321` med `NEXT_PUBLIC_TRAFEXA_DEPLOYMENT_TARGET=local` när `VERCEL` och `VERCEL_ENV` är osatta. Använd HTTPS för övriga adresser.
+
 `local:verify` är skrivskyddat: Auths hälsosvar, versionsbundna obligatoriska RPC-namn i den migrerade databasen, privata Storage-bucketar och det faktiska reservationsschemat kontrolleras. Det skapar inga konton, dokument eller mejl. En sådan lokal kontroll bevisar inte att en hosted miljö har samma migrationer, SMTP, provideravtal eller filer. Skyddad hosted kontroll måste köras av driftansvarig i den uttryckligen avsedda miljön, utan att exponera servernycklar som en publik hälsorutt.
 
 ```sh

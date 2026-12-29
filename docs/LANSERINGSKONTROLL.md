@@ -15,7 +15,18 @@
 | 5 · Annonskanaler | Lokala prov med simulerade kanalsvar godkända | Testgrupp, handlarbindning, externt publiceringskvitto, avgift och verifierat borttagande per kanal. |
 | 6 · Slutkontroll | 33 flöden redovisas med avgränsningar i loggen | Kontroll på godkänd datakopia och slutprov i den version och miljö som ska publiceras. |
 
-## Provad version och miljö
+## Uppföljning med testhandlaren
+
+Det första provet omfattade ansökan, godkännande, aktivering, lager, direktavtal, gästsignering, arkivering, delbetalningar och leverans. Ett separat finansärende hanterades i den interna inkorgen. Två problem upptäcktes och rättades efter provet.
+
+- Arkiveringen krävde en tillfällig HTTPS-adress även i den lokala Supabase-miljön. Nu stöds [den lokala CLI-adressen](LOCAL_SETUP.md) för avtal och offerter. Externa adresser kräver fortfarande HTTPS.
+- Handlaren hänvisades till betalning medan originalet låg fyra nivåer ned i avtalshistoriken. Ägare och administratörer kan nu öppna originalarkivet direkt i det färdigsignerade Trafexa-avtalet. Affären visar också vem som kan arkivera och var bilen reserveras inför leverans.
+
+Vid omprovet i Chromium registrerades en ny bil på mobilen. Handlaren godkände direktavtalet och kunden signerade på mobilen. Via den vanliga lokala HTTP-adressen gick det att arkivera originalet, kontrollera filerna och hämta en PDF som var identisk med kundens samtliga 15 863 byte. Två manuella testposter på 10 000,50 kr och 178 999,50 kr gav 189 000 kr. Efter en separat reservation och bekräftad leverans visade databasen två underskrifter, två betalningar, ett leveranskvitto, en avslutad affär och en såld bil. All e-post stannade i Mailpit.
+
+De 12 nya migreringarna i underlaget från `4e2baec` ingick i den lokala databasen. Kontrollera migrationshistorik, befintliga uppgifter och återställningsmöjlighet i målmiljön före utrullning. Samordna databasändringarna med applikationsversionen. Omprovet omfattade ingen ändring av driftdata.
+
+## Ursprunglig provad version och miljö
 
 Trafexa Auto, gren `work`, lokal arbetskopia baserad på `3657a8d`. Proven kördes cirka 13.54–14.14 UTC den 29 december 2026. Ingen fjärrversion publicerades. Node 24, npm med låsfil, Next.js 16.4.3, Chromium, Supabase CLI 3.2.0, PostgreSQL 17.12, lokala Auth, PostgREST, Storage, Mailpit och pg_cron. Syntetiska handlare, kunder, ägare, ekonomi, läsroll och plattformsadministratör. Inga riktiga mottagare användes.
 

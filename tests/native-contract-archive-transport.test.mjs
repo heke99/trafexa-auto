@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createNativeContractArchiveRegistrationClient, createNativeContractArchiveUploader, contractArchivePaths, nativeArchiveOperation } from '../src/lib/documents/native-contract-archive.ts';
+import { createSourceLoader } from './helpers/source-loader.mjs';
+const { createOfferArchiveRegistrationClient } = (await createSourceLoader()).load('./src/lib/documents/offer-archive');
 import { digest, ARCHIVE_COMPANY as companyId, ARCHIVE_SIGNING as signingId, ARCHIVE_DEALER as actorUserId, ARCHIVE_REQUEST as requestId } from './helpers/native-archive-fixture.mjs';
 
 const token = role => `header.${Buffer.from(JSON.stringify({ role, sub: actorUserId })).toString('base64url')}.signature`;
@@ -92,4 +94,29 @@ test('bounded network operations deliver AbortSignal cancellation to pending raw
       : bounded(control => createNativeContractArchiveUploader({ supabaseUrl, publishableKey, fetchImpl }).upload(path, content, 'application/pdf', token('authenticated'), control));
     await assert.rejects(operation); assert.equal(aborted, true);
   }
+});
+
+test('only explicit local development permits the Supabase CLI HTTP origins for archive transports', () => {
+  const previous = process.env;
+  try {
+    process.env = { ...previous, NEXT_PUBLIC_TRAFEXA_DEPLOYMENT_TARGET: 'local' };
+    delete process.env.VERCEL;
+    delete process.env.VERCEL_ENV;
+    for (const create of [createNativeContractArchiveRegistrationClient, createNativeContractArchiveUploader, createOfferArchiveRegistrationClient]) {
+      const client = url => create({ supabaseUrl: url, publishableKey, serviceKey: key });
+      const local = 'http://127.0.0.1:54321';
+      assert.doesNotThrow(() => client(local));
+      assert.doesNotThrow(() => client('http://localhost:54321/'));
+      for (const url of ['http://project.supabase.co', 'http://localhost:3000', local + '/api', local + '?x', local + '#ref']) {
+        assert.throws(() => client(url), { code: 'configuration_missing' });
+      }
+      process.env.VERCEL_ENV = 'preview';
+      assert.throws(() => client(local), { code: 'configuration_missing' });
+      delete process.env.VERCEL_ENV;
+      process.env.NEXT_PUBLIC_TRAFEXA_DEPLOYMENT_TARGET = 'production';
+      assert.throws(() => client(local), { code: 'configuration_missing' });
+      assert.doesNotThrow(() => client(supabaseUrl));
+      process.env.NEXT_PUBLIC_TRAFEXA_DEPLOYMENT_TARGET = 'local';
+    }
+  } finally { process.env = previous; }
 });

@@ -249,3 +249,23 @@ for(const role of ['sales','finance'])test('deal shows role-specific next action
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  }finally{await page.close();}
 });
+
+for(const role of ['owner','sales','finance'])test('signed native deal explains archive responsibility and reservation for '+role,async()=>{
+ const page=await harness.page(375);
+ try{
+  const data=snapshot({size:1,role}),row={...deal(1),status:'draft',contractProgress:{
+   status:'completed',source:'native',companySigned:true,customerSigned:true,
+   signedAt:'2026-11-14T12:00:00Z',invitationStatus:'completed'
+  }};
+  await page.evaluate(({data,result})=>{
+   window.fixture.defaults.register=result;
+   window.mountWorkspace({snapshot:data,section:'deals'});
+  },{data,result:registerPage({kind:'deals',role,rows:[row],total:1})});
+  await page.getByRole('button',{name:'Öppna affär',exact:true}).click();
+  const next=page.getByRole('region',{name:'Nästa steg i affären'});
+  await expect(next.getByText('Kontrollera originalarkivet före betalning')).toBeVisible();
+  await expect(next.getByText(role==='owner'?/Öppna originalarkivet/:/Ägare eller administratör behöver kontrollera/)).toBeVisible();
+  await expect(next.getByText(/reservera bilen under Fler alternativ/)).toBeVisible();
+  await expect(next.getByRole('button',{name:'Till betalning och leverans'})).toHaveCount(role==='sales'?0:1);
+ }finally{await page.close();}
+});

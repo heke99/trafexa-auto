@@ -1,3 +1,4 @@
+import { isArchiveOrigin } from './archive-origin.ts';
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { generateOfferPdf, parseOfferSnapshot } from './offer-pdf';
@@ -151,7 +152,7 @@ export function createOfferArchiveRegistrationClient(config: { supabaseUrl: stri
   let base: URL;
   try { base = new URL(config.supabaseUrl); } catch { return fail('configuration_missing'); }
   const key = config.serviceKey;
-  if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash || base.pathname !== '/' || typeof key !== 'string' || key.length > 8192 || /[\u0000-\u0020\u007f]/.test(key)) return fail('configuration_missing');
+  if (!isArchiveOrigin(base, config.supabaseUrl) || typeof key !== 'string' || key.length > 8192 || /[\u0000-\u0020\u007f]/.test(key)) return fail('configuration_missing');
   const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json', apikey: key };
   if (!/^sb_secret_[A-Za-z0-9_-]+$/.test(key)) {
     if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key)) return fail('configuration_missing');

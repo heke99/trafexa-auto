@@ -1,3 +1,4 @@
+import { isArchiveOrigin } from './archive-origin.ts';
 import { generateSignedContractArtifacts, parseCompletedContract, sha256 } from './signed-contract-pdf.ts';
 import { z } from 'zod';
 import { CONTRACT_ARCHIVE_BUCKET, CONTRACT_ARCHIVE_RENDERER_VERSION } from '../contracts/archive-types.ts';
@@ -211,7 +212,7 @@ export function createNativeContractArchiveUploader(config: { supabaseUrl: strin
   let base: URL;
   try { base = new URL(config.supabaseUrl); } catch { return fail('configuration_missing'); }
   const key = config.publishableKey;
-  if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash || base.pathname !== '/' || typeof key !== 'string' || !key || key.length > 8192 || /[\u0000-\u0020\u007f]/.test(key)) return fail('configuration_missing');
+  if (!isArchiveOrigin(base, config.supabaseUrl) || typeof key !== 'string' || !key || key.length > 8192 || /[\u0000-\u0020\u007f]/.test(key)) return fail('configuration_missing');
   if (!/^sb_publishable_[A-Za-z0-9_-]{16,}$/.test(key)) {
     try { const parts = key.split('.'); if (parts.length !== 3 || JSON.parse(Buffer.from(parts[1], 'base64url').toString()).role !== 'anon') return fail('configuration_missing'); }
     catch { return fail('configuration_missing'); }
@@ -245,7 +246,7 @@ export function createNativeContractArchiveRegistrationClient(config: { supabase
   let base: URL;
   try { base = new URL(config.supabaseUrl); } catch { return fail('configuration_missing'); }
   const key = config.serviceKey;
-  if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash || base.pathname !== '/' || typeof key !== 'string' || !key || key.length > 8192 || /[\u0000-\u0020\u007f]/.test(key)) return fail('configuration_missing');
+  if (!isArchiveOrigin(base, config.supabaseUrl) || typeof key !== 'string' || !key || key.length > 8192 || /[\u0000-\u0020\u007f]/.test(key)) return fail('configuration_missing');
   const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json', apikey: key };
   if (!key.startsWith('sb_secret_')) {
     try {
