@@ -9,7 +9,7 @@ export function isCompanyInvitationsPath(path) {
   return path === '/invitations';
 }
 export function isCustomerOffersPath(path) {
-  return path === '/my-offers' || path === '/my-contracts';
+  return path === '/my-offers' || path === '/my-contracts' || path === '/mina-sidor';
 }
 export function isGuestCustomerPath(path) {
   return path === '/customer-document' || path.startsWith('/customer-document/') || path === '/pdf-document' || path.startsWith('/pdf-document/');

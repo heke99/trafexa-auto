@@ -1,0 +1,10 @@
+.rental-links{background:var(--green-dark);color:#fff}
+.rental-links .wrap,.rental-heading,.rental-buttons,.rental-buttons a{display:flex;align-items:center}
+.rental-links .wrap{padding-block:19px;justify-content:space-between;gap:14px}
+.rental-heading{gap:16px}.rental-heading h2{font-size:18px;line-height:1.3;letter-spacing:-.02em}
+.rental-heading p{margin-top:4px;font-size:13px;line-height:1.45;color:#dce7dc}
+.rental-buttons{gap:12px}.rental-buttons a{gap:16px;justify-content:center;white-space:nowrap;min-height:44px;background:var(--paper);color:var(--green-dark);padding:10px 18px;font-size:14px;font-weight:600;border-radius:4px}
+.rental-buttons a:hover{background:#dce7dc}.rental-buttons a:focus-visible{outline-color:white}
+@media(min-width:761px) and (max-width:960px){.public-header.wrap{width:93%}.public-header .public-nav{gap:15px;font-size:12px}.rental-heading svg{display:none}.rental-buttons a{padding:10px 12px;gap:9px}.rental-links .wrap{width:93%}}
+@media(max-width:760px){.rental-links .wrap{display:grid;justify-content:stretch;gap:12px;padding-block:17px}.rental-heading h2{font-size:16px}.rental-heading p{font-size:12px}.rental-heading>svg{display:none}.rental-buttons a{flex:1;padding:10px 6px;font-size:13px;gap:10px}}
+@media(max-width:370px){.rental-buttons{gap:7px}.rental-buttons a{gap:5px}}

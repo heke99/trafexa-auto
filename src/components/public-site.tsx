@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import './rental-links.css';
+import {priceRange} from '@/lib/bil/offer';
 import { ArrowUpRight, ArrowRight, Check, CarFront, Calculator, Users } from 'lucide-react';
 import { Brand } from './brand';
 import { PilotForm } from './pilot-form';
@@ -7,8 +9,20 @@ import { PublicMobileMenu } from './public-mobile-menu';
 
 export function PublicSite() {
   return <div className="public-site"><a className="skip-link" href="#main">Till innehållet</a>
-    <header className="public-header wrap"><Brand/><nav className="public-nav" aria-label="Huvudmeny"><a href="#systemet">Systemet</a><a href="#finansiering">Finansiering</a><a href="#natverket">Nätverket</a></nav><Link href={`${process.env.NEXT_PUBLIC_APP_URL??''}/login`} className="nav-login">Logga in <ArrowUpRight size={16}/></Link><PublicMobileMenu/></header>
+    <header className="public-header wrap"><Brand/><nav className="public-nav" aria-label="Huvudmeny"><a href="#systemet">Systemet</a><a href="#finansiering">Finansiering</a><a href="#natverket">Nätverket</a><a href="/taxi">Taxi</a><a href="/foretag">Företagsbil</a></nav><Link href={`${process.env.NEXT_PUBLIC_APP_URL??''}/login`} className="nav-login">Logga in <ArrowUpRight size={16}/></Link><PublicMobileMenu/></header>
     <main id="main">
+      <section className="rental-links" aria-label="Hyr bil hos Trafexa">
+        <div className="wrap">
+          <div className="rental-heading"><CarFront aria-hidden size={26}/><div>
+            <h2>Hyr elbil med laddning och service</h2>
+            <p>Ca {priceRange} kr per bil och månad exkl. moms</p>
+          </div></div>
+          <div className="rental-buttons">
+            <a href="/taxi">För taxi <ArrowRight size={16}/></a>
+            <a href="/foretag">För företag <ArrowRight size={16}/></a>
+          </div>
+        </div>
+      </section>
       <section className="hero wrap" aria-labelledby="hero-heading">
         <div className="hero-copy">
           <p className="eyebrow"><span className="little-line"/> För den oberoende bilhandlaren</p>
@@ -66,4 +80,4 @@ function ProductPreview() {
 
 function CarSilhouette() { return <svg viewBox="0 0 100 45" width="60" height="30" aria-hidden="true"><path d="M12 29 15 21 33 17 43 8h25l15 13 8 3v10H8v-5h4Z" fill="currentColor" opacity=".25"/><path d="m37 18 9-7h18l9 9-36-2Z" fill="currentColor" opacity=".35"/><circle cx="26" cy="33" r="7" fill="currentColor"/><circle cx="77" cy="33" r="7" fill="currentColor"/><circle cx="26" cy="33" r="3" fill="#e8e9e4"/><circle cx="77" cy="33" r="3" fill="#e8e9e4"/></svg>; }
 
-export function PublicFooter() { return <footer className="public-footer wrap"><div><Brand/><p>Trafexa Nordic AB · 556855-4884</p></div><div className="footer-links"><Link href="/privacy">Integritet</Link><Link href="/cookies">Cookies</Link><CookieSettingsButton/><Link href="/terms">Om tjänsten</Link><a href="mailto:info@trafexa.com">Kontakt <ArrowUpRight size={14}/></a></div><p className="footer-year">© {new Date().getFullYear()} Trafexa</p></footer>; }
+export function PublicFooter() { return <footer className="public-footer wrap"><div><Brand/><p>Trafexa Nordic AB · 556855-4884</p></div><div className="footer-links"><a href="/taxi">Taxi</a><a href="/foretag">Företagsbil</a><a href="/mina-sidor">Mina sidor</a><Link href="/privacy">Integritet</Link><Link href="/cookies">Cookies</Link><CookieSettingsButton/><Link href="/terms">Om tjänsten</Link><a href="mailto:info@trafexa.com">Kontakt <ArrowUpRight size={14}/></a></div><p className="footer-year">© {new Date().getFullYear()} Trafexa</p></footer>; }

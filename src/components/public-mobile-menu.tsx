@@ -29,6 +29,9 @@ export function PublicMobileMenu() {
    <a href="#systemet" onClick={closeMenu}>Systemet</a>
    <a href="#finansiering" onClick={closeMenu}>Finansiering</a>
    <a href="#natverket" onClick={closeMenu}>Nätverket</a>
+   <a href="/taxi" onClick={closeMenu}>Hyr bil för taxi</a>
+   <a href="/foretag" onClick={closeMenu}>Hyr företagsbil</a>
+   <a href="/mina-sidor" onClick={closeMenu}>Mina sidor</a>
    <a href="#kontakt" onClick={closeMenu}>Kontakta oss</a>
   </nav>
  </details>;
