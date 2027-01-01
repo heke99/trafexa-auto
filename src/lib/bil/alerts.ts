@@ -41,3 +41,27 @@ export function scheduleRentalAlerts(id:string|null=null){
  try{after(async()=>{try{await dispatch(id)}catch{console.error('Rental queue unavailable')}})}
  catch{console.error('Rental dispatch deferred')}
 }
+
+export async function latestRentalDelivery(last?:{provider:string|null;ref:string}|null){
+ if(!last||!/^[0-9A-F]{8}$/.test(last.ref))return null;
+ const prefix='Avisering TR-'+last.ref+' · ';
+ if(!last.provider)return prefix+'Väntar på utskick';
+ const unknown=prefix+'Leverans ej bekräftad';
+ if(!process.env.RESEND_API_KEY||!/^[a-zA-Z0-9_-]{1,100}$/.test(last.provider))return unknown;
+ try{
+  const result=await fetch('https://api.resend.com/emails/'+last.provider,{
+   cache:'no-store',redirect:'error',signal:AbortSignal.timeout(2100),
+   headers:{Authorization:'Bearer '+process.env.RESEND_API_KEY}
+  });
+  if(!result.ok)return unknown;
+  const event=await result.json();
+  if(event?.id!==last.provider)return unknown;
+  switch(event.last_event){
+   case 'delivered':case 'opened':case 'clicked':return prefix+'Levererad';
+   case 'suppressed':return prefix+'Stoppad av mejlleverantören. Kontrollera mottagaradressen.';
+   case 'bounced':case 'failed':case 'complained':return prefix+'Leveransproblem. Kontrollera mottagaradressen.';
+   case 'delivery_delayed':return prefix+'Fördröjd leverans';
+   default:return unknown;
+  }
+ }catch{return unknown}
+}
