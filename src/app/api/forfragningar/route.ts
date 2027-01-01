@@ -1,3 +1,4 @@
+import {scheduleRentalAlerts} from '@/lib/bil/alerts';
 import { createClient } from '@supabase/supabase-js';
 import { schema,refCode } from '@/lib/bil/leads';
 import { readForm,reply } from '@/lib/bil/http';
@@ -20,6 +21,7 @@ export async function POST(request:Request) {
   if(data==='invalid')return reply({error:'Kontrollera kontaktuppgifterna och försök igen.'},400);
   if(data==='conflict')return reply({error:'En tidigare version av förfrågan är redan sparad. Mejla info@trafexa.com om den behöver ändras.'},409);
   if(data!==refCode(parsed.data.id))return unavailable();
+  scheduleRentalAlerts(parsed.data.id);
   return reply({reference:data},201);
  }catch{return unavailable()}
 }

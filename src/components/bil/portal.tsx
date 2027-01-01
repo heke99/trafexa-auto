@@ -124,10 +124,30 @@ export default function Portal({view}:{view:View}){
  async function refresh(initialLoad=false){
   if(!initialLoad){load(true);notify('')}fail('');
   try{const d=await api(view);set(d);
-   if(initialLoad&&view!=='mina-sidor'&&location.hash){const found=d.items.find(t=>t.lead.id===location.hash.slice(1));if(found)setPanel({type:'case',id:found.lead.id});history.replaceState(null,'',location.pathname)}
+   const selected=new URLSearchParams(location.search).get('arende')||location.hash.slice(1);
+   if(initialLoad&&view!=='mina-sidor'&&selected){
+    const found=d.items.find(t=>t.lead.id===selected);
+    if(found)setPanel({type:'case',id:found.lead.id});
+    else if(d.role==='admin'||d.role==='superadmin')fail('Förfrågan finns inte längre i inkorgen.');
+    history.replaceState(null,'',location.pathname)
+   }
   }catch(e){set(initial);fail((e as Error).message)}finally{load(false)}
  }
  useEffect(()=>{refresh(true)},[view]);
+ useEffect(()=>{
+  if(personal||!allowed||busy||panel||loading)return;
+  let active=true,inFlight=false;
+  async function check(){
+   if(inFlight||pending.current||document.hidden)return;
+   inFlight=true;
+   try{const latest=await api(view);if(active&&!pending.current){set(latest);fail('')}}
+   catch{if(active){set(initial);fail('Inkorgen kunde inte uppdateras. Hämta på nytt eller logga in igen.')}}
+   finally{inFlight=false}
+  }
+  const timer=setInterval(check,60000);
+  document.addEventListener('visibilitychange',check);
+  return()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',check)}
+ },[view,personal,allowed,busy,panel,loading]);
  const change:Change=async action=>{
   if(pending.current)return;
   wait(true);pending.current=true;fail('');notify('');

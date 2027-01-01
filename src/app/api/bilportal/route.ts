@@ -1,3 +1,4 @@
+import {scheduleRentalAlerts} from '@/lib/bil/alerts';
 import type {SupabaseClient} from '@supabase/supabase-js';
 import {createServerSupabaseClient} from '@/lib/supabase/server';
 import {mutations} from '@/lib/bil/fleet';
@@ -25,6 +26,7 @@ async function handle(request:Request){
   if(error||!data||typeof data!=='object'||Array.isArray(data))return failure();
   if(data.error==='account')return reply({error:'Hittade inget godkänt konto med den verifierade e-postadressen.'},409);
   if(data.error)return reply({error:'Ändringen kunde inte sparas. Uppdatera sidan och kontrollera uppgifterna, avtalsperioden och att bilen är ledig.'},409);
+  if(!change&&view!=='mina-sidor'&&['admin','superadmin'].includes(data.role))scheduleRentalAlerts();
   return reply(data);
  }catch{return failure()}
 }
