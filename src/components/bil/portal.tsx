@@ -10,7 +10,7 @@ import {signOutAction} from '@/lib/data/actions';
 type View='admin'|'superadmin'|'mina-sidor';
 type Panel={type:'case'|'add'|'car'|'edit'|'delete'|'team'|'close',id:string}|{type:'transition',id:string,state:'Utlämnad'|'Återlämnad'|'Avbokad'}|{type:'outreach'|'example'}|{type:'approve'|'revoke',id:string};
 type Open=(p:Panel|null)=>void;
-const example:Rental={id:'',request:'EXEMPEL',state:'Utlämnad',registration:'ABC 123',updated:0,version:0,terms:{type:'Elbil',model:'Elbil',contract:'Illustration',start:'2027-01-01',end:'2028-12-31',monthly:13500,miles:8000,service:true,next:'2027-06-01',kwh:900,station:'',place:''}};
+const example:Rental={id:'',request:'EXEMPEL',state:'Utlämnad',registration:'ABC 123',updated:0,version:0,terms:{type:'Elbil',model:'Elbil',contract:'Illustration',start:'2027-01-01',end:'2028-12-31',monthly:18000,miles:8000,service:true,next:'2027-06-01',kwh:900,station:'',place:''}};
 function Empty({title,children}:{title:string,children?:ReactNode}){
  return <div className="empty"><Inbox size={32} strokeWidth={1.45}/><h2>{title}</h2>{children}</div>
 }
